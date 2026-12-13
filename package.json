@@ -5,6 +5,7 @@
   "main": ".vite/build/main.js",
   "repository": "Gangio-App/desktop",
   "scripts": {
+    "postinstall": "install-electron",
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
