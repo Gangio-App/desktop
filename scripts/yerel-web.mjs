@@ -10,6 +10,23 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import tls from "node:tls";
+import dns from "node:dns";
+
+// Bazı ağlarda (ör. telefon hotspot) sistem DNS'i alan adını çözemiyor:
+// önce sistemi dene, olmazsa Cloudflare/Google DNS'ine sor.
+const yedekDns = new dns.Resolver();
+yedekDns.setServers(["1.1.1.1", "8.8.8.8"]);
+function lookup(host, opts, cb) {
+  if (typeof opts === "function") [cb, opts] = [opts, {}];
+  dns.lookup(host, opts, (err, addr, fam) => {
+    if (!err) return cb(null, addr, fam);
+    yedekDns.resolve4(host, (e2, list) => {
+      if (e2 || !list?.length) return cb(err);
+      if (opts.all) return cb(null, list.map((a) => ({ address: a, family: 4 })));
+      cb(null, list[0], 4);
+    });
+  });
+}
 
 const UPSTREAM = "gangio.chromemt2.fun";
 const DIST = path.resolve(
@@ -160,7 +177,7 @@ function proxy(req, res) {
   delete headers.referer;
   delete headers["accept-encoding"];
   const up = https.request(
-    { host: UPSTREAM, port: 443, path: req.url, method: req.method, headers },
+    { host: UPSTREAM, port: 443, path: req.url, method: req.method, headers, lookup },
     (ur) => {
       const h = { ...ur.headers };
       for (const k of Object.keys(h))
@@ -209,7 +226,7 @@ const server = http.createServer((req, res) => {
 
 // WebSocket (ws, livekit) yükseltmelerini TLS üzerinden canlıya aktar.
 server.on("upgrade", (req, socket, head) => {
-  const up = tls.connect(443, UPSTREAM, { servername: UPSTREAM }, () => {
+  const up = tls.connect({ port: 443, host: UPSTREAM, servername: UPSTREAM, lookup }, () => {
     const lines = [`${req.method} ${req.url} HTTP/1.1`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i];
