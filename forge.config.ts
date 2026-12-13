@@ -183,7 +183,7 @@ const config: ForgeConfig = {
     new PublisherGithub({
       repository: {
         owner: "Gangio-App",
-        name: "for-desktop",
+        name: "desktop",
       },
     }),
   ],

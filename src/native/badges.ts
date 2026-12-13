@@ -9,8 +9,13 @@ const nativeIcons: Record<number, NativeImage> = {};
 let sessionBus: dbus.MessageBus | null;
 
 export async function setBadgeCount(count: number) {
+  if (typeof count !== "number" || !Number.isFinite(count)) return;
+  count = Math.max(-1, Math.floor(count));
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
   // Use Electron's built-in badge API where supported (macOS, some Linux)
-  if (app.setBadgeCount) {
+  // (on Windows the overlay icon below is used instead)
+  if (process.platform !== "win32") {
     app.setBadgeCount(count === -1 ? 1 : count);
   }
 
@@ -37,6 +42,7 @@ export async function setBadgeCount(count: number) {
     case "linux":
       // Send D-Bus message for Linux launchers (libunity support)
       try {
+        // @ts-expect-error sessionBus exists at runtime but is missing from the typings
         if (!sessionBus) sessionBus = dbus.sessionBus();
         if (sessionBus) {
           // @ts-expect-error undocumented API
@@ -65,7 +71,7 @@ export async function setBadgeCount(count: number) {
       break;
 
     case "darwin":
-      app.dock.setBadge(count === -1 ? "•" : count === 0 ? "" : count.toString());
+      app.dock?.setBadge(count === -1 ? "•" : count === 0 ? "" : count.toString());
       break;
   }
 }

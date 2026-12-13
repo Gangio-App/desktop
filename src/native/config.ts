@@ -50,34 +50,65 @@ const schema = {
   } as JSONSchema.Object,
 };
 
-const store = new Store({
-  schema,
-  defaults: {
-    firstLaunch: true,
-    customFrame: true,
-    minimiseToTray: true,
-    startMinimisedToTray: false,
-    spellchecker: true,
-    hardwareAcceleration: true,
-    discordRpc: true,
-    windowState: {
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      isMaximised: false,
-    },
-  } as DesktopConfig,
-});
+const DEFAULTS: DesktopConfig = {
+  firstLaunch: true,
+  customFrame: true,
+  minimiseToTray: true,
+  startMinimisedToTray: false,
+  spellchecker: true,
+  hardwareAcceleration: true,
+  discordRpc: true,
+  windowState: {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    isMaximised: false,
+  },
+};
+
+// electron-store typings do not work with this TS setup, so use a narrow shim
+const store = new Store({ schema, defaults: DEFAULTS }) as never as {
+  get<K extends keyof DesktopConfig>(key: K): DesktopConfig[K];
+  set<K extends keyof DesktopConfig>(key: K, value: DesktopConfig[K]): void;
+};
 
 /**
- * Shim for `electron-store` because typings are broken
+ * Keys the web app may change through `desktopConfig.set`.
+ * `windowState` and `firstLaunch` are managed by the desktop app itself.
  */
+const RENDERER_WRITABLE: ReadonlySet<keyof DesktopConfig> = new Set([
+  "customFrame",
+  "minimiseToTray",
+  "startMinimisedToTray",
+  "spellchecker",
+  "hardwareAcceleration",
+  "discordRpc",
+]);
+
+/**
+ * How long to wait after the last move/resize before writing the window
+ * position to disk. electron-store writes synchronously, so saving on every
+ * move event made dragging and resizing the window stutter.
+ */
+const WINDOW_STATE_SAVE_DELAY_MS = 500;
+
 class Config {
+  // in-memory copy of the window state, flushed to disk with a delay
+  private pendingWindowState: DesktopConfig["windowState"] | undefined;
+  private windowStateTimer: NodeJS.Timeout | undefined;
+
+  /**
+   * Send the current configuration to the web app
+   */
   sync() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    
-    mainWindow.webContents.send("config", {
+
+    mainWindow.webContents.send("config", this.snapshot());
+  }
+
+  snapshot(): DesktopConfig {
+    return {
       firstLaunch: this.firstLaunch,
       customFrame: this.customFrame,
       minimiseToTray: this.minimiseToTray,
@@ -86,136 +117,130 @@ class Config {
       hardwareAcceleration: this.hardwareAcceleration,
       discordRpc: this.discordRpc,
       windowState: this.windowState,
-    });
+    };
+  }
+
+  private write<K extends keyof DesktopConfig>(
+    key: K,
+    value: DesktopConfig[K],
+  ) {
+    if (store.get(key) === value) return;
+    store.set(key, value);
+    this.sync();
   }
 
   get firstLaunch() {
-    return (store as never as { get(k: string): boolean }).get("firstLaunch");
+    return store.get("firstLaunch");
   }
 
   set firstLaunch(value: boolean) {
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "firstLaunch",
-      value,
-    );
-
-    this.sync();
+    this.write("firstLaunch", value);
   }
 
   get customFrame() {
-    return (store as never as { get(k: string): boolean }).get("customFrame");
+    return store.get("customFrame");
   }
 
   set customFrame(value: boolean) {
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "customFrame",
-      value,
-    );
-
-    this.sync();
+    this.write("customFrame", value);
   }
 
   get minimiseToTray() {
-    return (store as never as { get(k: string): boolean }).get(
-      "minimiseToTray",
-    );
+    return store.get("minimiseToTray");
   }
 
   set minimiseToTray(value: boolean) {
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "minimiseToTray",
-      value,
-    );
-
-    this.sync();
+    this.write("minimiseToTray", value);
   }
 
   get startMinimisedToTray() {
-    return (store as never as { get(k: string): boolean }).get(
-      "startMinimisedToTray",
-    );
+    return store.get("startMinimisedToTray");
   }
 
   set startMinimisedToTray(value: boolean) {
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "startMinimisedToTray",
-      value,
-    );
-
-    this.sync();
+    this.write("startMinimisedToTray", value);
   }
 
   get spellchecker() {
-    return (store as never as { get(k: string): boolean }).get("spellchecker");
+    return store.get("spellchecker");
   }
 
   set spellchecker(value: boolean) {
-    mainWindow.webContents.session.setSpellCheckerEnabled(value);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.session.setSpellCheckerEnabled(value);
+    }
 
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "spellchecker",
-      value,
-    );
-
-    this.sync();
+    this.write("spellchecker", value);
   }
 
   get hardwareAcceleration() {
-    return (store as never as { get(k: string): boolean }).get(
-      "hardwareAcceleration",
-    );
+    return store.get("hardwareAcceleration");
   }
 
   set hardwareAcceleration(value: boolean) {
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "hardwareAcceleration",
-      value,
-    );
-
-    this.sync();
+    this.write("hardwareAcceleration", value);
   }
 
   get discordRpc() {
-    return (store as never as { get(k: string): boolean }).get("discordRpc");
+    return store.get("discordRpc");
   }
 
   set discordRpc(value: boolean) {
+    const changed = store.get("discordRpc") !== value;
+    this.write("discordRpc", value);
+
+    if (!changed) return;
     if (value) {
       initDiscordRpc();
     } else {
       destroyDiscordRpc();
     }
-
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "discordRpc",
-      value,
-    );
-
-    this.sync();
   }
 
   get windowState() {
-    return (
-      store as never as { get(k: string): DesktopConfig["windowState"] }
-    ).get("windowState");
+    return this.pendingWindowState ?? store.get("windowState");
   }
 
+  /**
+   * Remember the window position. Written to disk with a short delay and
+   * never pushed to the web app, which does not use it.
+   */
   set windowState(value: DesktopConfig["windowState"]) {
-    (
-      store as never as {
-        set(k: string, value: DesktopConfig["windowState"]): void;
-      }
-    ).set("windowState", value);
+    this.pendingWindowState = value;
+    clearTimeout(this.windowStateTimer);
+    this.windowStateTimer = setTimeout(
+      () => this.flushWindowState(),
+      WINDOW_STATE_SAVE_DELAY_MS,
+    );
+  }
 
-    this.sync();
+  /**
+   * Write a pending window state to disk now (used when quitting)
+   */
+  flushWindowState() {
+    clearTimeout(this.windowStateTimer);
+    this.windowStateTimer = undefined;
+    if (!this.pendingWindowState) return;
+    store.set("windowState", this.pendingWindowState);
+    this.pendingWindowState = undefined;
   }
 }
 
 export const config = new Config();
 
 ipcMain.on("config", (_, newConfig: Partial<DesktopConfig>) => {
-  console.info("Received new configuration", newConfig);
-  Object.entries(newConfig).forEach(
-    ([key, value]) => (config[key as keyof DesktopConfig] = value as never),
-  );
+  if (!newConfig || typeof newConfig !== "object") return;
+
+  for (const [key, value] of Object.entries(newConfig)) {
+    const k = key as keyof DesktopConfig;
+    // ignore unknown keys, desktop-managed keys and wrongly typed values
+    if (!RENDERER_WRITABLE.has(k) || typeof value !== "boolean") continue;
+    (config as unknown as Record<string, boolean>)[k] = value;
+  }
+});
+
+// let the preload read the config synchronously, so the web app never sees
+// an empty config before the first push
+ipcMain.on("config:get", (event) => {
+  event.returnValue = config.snapshot();
 });

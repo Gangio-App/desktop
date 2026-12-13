@@ -33,8 +33,12 @@ export function createSplashWindow() {
     icon: windowIcon,
     title: "Gangio",
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      // the splash is plain HTML; status updates are pushed with
+      // executeJavaScript, so it needs no Node.js access
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck: false,
     },
   });
 
@@ -196,14 +200,13 @@ export function createSplashWindow() {
       </div>
     </div>
     <script>
-      const { ipcRenderer } = require('electron');
       const card = document.getElementById('card');
       const text = document.getElementById('text');
-      ipcRenderer.on('splash-status', (_e, p) => {
+      window.__splashStatus = (p) => {
         card.classList.toggle('offline', p && p.phase === 'offline');
         if (p && p.message) text.textContent = p.message;
-      });
-      ipcRenderer.on('splash-leave', () => document.body.classList.add('leaving'));
+      };
+      window.__splashLeave = () => document.body.classList.add('leaving');
     </script>
   </body>
 </html>`;
@@ -219,7 +222,9 @@ export function sendSplashStatus(
   payload: SplashPayload,
 ) {
   if (!splash || splash.isDestroyed()) return;
-  splash.webContents.send("splash-status", payload);
+  splash.webContents
+    .executeJavaScript(`window.__splashStatus?.(${JSON.stringify(payload)})`)
+    .catch((): undefined => undefined);
 }
 
 /**
@@ -227,7 +232,9 @@ export function sendSplashStatus(
  */
 export function closeSplash(splash: BrowserWindow | undefined) {
   if (!splash || splash.isDestroyed()) return;
-  splash.webContents.send("splash-leave");
+  splash.webContents
+    .executeJavaScript("window.__splashLeave?.()")
+    .catch((): undefined => undefined);
   setTimeout(() => {
     if (!splash.isDestroyed()) splash.close();
   }, 260);
