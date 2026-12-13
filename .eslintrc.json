@@ -18,7 +18,8 @@
       "error",
       {
         "ignore": [
-          "\\?asset$"
+          "\\?asset$",
+          "\\?raw$"
         ]
       }
     ]

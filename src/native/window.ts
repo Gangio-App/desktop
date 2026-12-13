@@ -16,6 +16,11 @@ import {
 import windowIconAsset from "../../assets/desktop/hicolor/512x512.png?asset";
 
 import { config } from "./config";
+import {
+  attachConnectionGuard,
+  handleRendererGone,
+  reloadMainWindow,
+} from "./connection";
 import { GANGIO_ORIGIN } from "./domain";
 import { updateTrayMenu } from "./tray";
 import { restartToUpdate } from "./updater";
@@ -24,14 +29,21 @@ import { restartToUpdate } from "./updater";
 export let mainWindow: BrowserWindow;
 
 // currently in-use build
+// (GANGIO_ORIGIN_OVERRIDE points development builds at a test server, used to
+// try the connection screen with a refused port, a 502 or a missing host)
 export const BUILD_URL = new URL(
   app.commandLine.hasSwitch("force-server")
     ? app.commandLine.getSwitchValue("force-server")
-    : /*MAIN_WINDOW_VITE_DEV_SERVER_URL ??*/ `${GANGIO_ORIGIN}/app`,
+    : !app.isPackaged && process.env.GANGIO_ORIGIN_OVERRIDE
+      ? `${process.env.GANGIO_ORIGIN_OVERRIDE.replace(/\/+$/, "")}/app`
+      : /*MAIN_WINDOW_VITE_DEV_SERVER_URL ??*/ `${GANGIO_ORIGIN}/app`,
 );
 
 // internal window state
 let shouldQuit = false;
+
+/** dark surface of the web app (and of the connection screen) */
+export const THEME_BACKGROUND = "#1e1f22";
 
 // load the window icon
 const windowIcon = nativeImage.createFromDataURL(windowIconAsset);
@@ -92,7 +104,8 @@ export function createMainWindow(options?: { show?: boolean }) {
     width: hasSize ? state.width : 1280,
     height: hasSize ? state.height : 720,
     ...(hasPosition ? { x: state.x, y: state.y } : { center: true }),
-    backgroundColor: "#191919",
+    // same dark surface as the app and the connection screen: no white flash
+    backgroundColor: THEME_BACKGROUND,
     frame: !config.customFrame,
     icon: windowIcon,
     show: shouldShow,
@@ -115,8 +128,11 @@ export function createMainWindow(options?: { show?: boolean }) {
     mainWindow.maximize();
   }
 
-  // load the entrypoint
-  mainWindow.loadURL(BUILD_URL.toString());
+  // show the connection screen instead of a blank page when loading fails
+  attachConnectionGuard(mainWindow, BUILD_URL, () => config.customFrame);
+
+  // load the entrypoint (a failure is handled by the connection screen)
+  mainWindow.loadURL(BUILD_URL.toString()).catch((): undefined => undefined);
 
   // minimise window to tray
   mainWindow.on("close", (event) => {
@@ -197,7 +213,8 @@ export function createMainWindow(options?: { show?: boolean }) {
       mainWindow.webContents.setZoomLevel(0);
     } else if (input.key === "F5" || (mod && input.key.toLowerCase() === "r")) {
       event.preventDefault();
-      mainWindow.webContents.reload();
+      // on the connection screen this retries instead of reloading it
+      reloadMainWindow();
     } else if (
       !app.isPackaged &&
       (input.key === "F12" ||
@@ -286,18 +303,11 @@ export function createMainWindow(options?: { show?: boolean }) {
   });
 
   // the page crashed or was killed (out of memory, GPU reset...): reload it
-  // instead of leaving the user on a blank window
-  let lastCrash = 0;
+  // instead of leaving the user on a blank window; after repeated crashes
+  // the connection screen shows GNG-CRASH instead of a reload loop
   mainWindow.webContents.on("render-process-gone", (_e, details) => {
     console.error("[window] renderer gone:", details.reason, details.exitCode);
-    if (details.reason === "clean-exit" || mainWindow.isDestroyed()) return;
-    // do not loop if it keeps crashing straight away
-    const now = Date.now();
-    const delay = now - lastCrash < 10_000 ? 5_000 : 250;
-    lastCrash = now;
-    setTimeout(() => {
-      if (!mainWindow.isDestroyed()) mainWindow.loadURL(BUILD_URL.toString());
-    }, delay);
+    handleRendererGone(details);
   });
 
   mainWindow.on("unresponsive", () =>

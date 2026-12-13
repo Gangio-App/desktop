@@ -10,7 +10,7 @@ import { autoLaunch } from "./native/autoLaunch";
 import "./native/badges";
 import { config } from "./native/config";
 import { initDiscordRpc } from "./native/discordRpc";
-import { closeSplash, createSplashWindow, sendSplashStatus } from "./native/splash";
+import { closeSplash, createSplashWindow } from "./native/splash";
 import { initTray } from "./native/tray";
 import { initUpdater } from "./native/updater";
 import {
@@ -72,52 +72,13 @@ if (acquiredLock) {
       closeSplash(splash);
     };
 
-    // Show the app as soon as it has loaded (or after 15s no matter what)
+    // Show the app as soon as it has loaded (or after 15s no matter what).
+    // If Gangio can't be reached the window loads the connection screen
+    // (see native/connection.ts), which counts as loaded too: no splash
+    // stuck on screen and no blank window.
     const safety = setTimeout(reveal, 15_000);
-    // one listener for the first load and every retry (it used to add a new
-    // listener on each retry)
     const onLoaded = () => setTimeout(reveal, 150);
-    mainWindow.webContents.on("did-finish-load", onLoaded);
-
-    // Can't reach Gangio yet: keep the splash up and retry with a countdown
-    let retryTimer: NodeJS.Timeout | undefined;
-    const onFailed = (
-      _event: Electron.Event,
-      code: number,
-      _desc: string,
-      _url: string,
-      isMainFrame: boolean,
-    ) => {
-      // -3 = aborted (a newer navigation replaced this one)
-      if (!isMainFrame || code === -3 || revealed) return;
-      clearTimeout(safety);
-      clearInterval(retryTimer);
-      let seconds = 5;
-      const tick = () =>
-        sendSplashStatus(splash, {
-          phase: "offline",
-          message: `Can't reach Gangio. Retrying in ${seconds}s…`,
-          retryIn: seconds,
-        });
-      tick();
-      retryTimer = setInterval(() => {
-        seconds -= 1;
-        if (seconds > 0) return tick();
-        clearInterval(retryTimer);
-        sendSplashStatus(splash, { phase: "starting", message: "Connecting…" });
-        mainWindow.loadURL(BUILD_URL.toString());
-      }, 1000);
-    };
-    mainWindow.webContents.on("did-fail-load", onFailed);
-
-    // stop watching the startup once the app is shown
-    const stopStartupWatch = () => {
-      clearInterval(retryTimer);
-      mainWindow.webContents.off("did-finish-load", onLoaded);
-      mainWindow.webContents.off("did-fail-load", onFailed);
-    };
-    mainWindow.once("show", stopStartupWatch);
-    if (startHidden) mainWindow.webContents.once("did-finish-load", stopStartupWatch);
+    mainWindow.webContents.once("did-finish-load", onLoaded);
 
     // Background updates: download silently, apply on next launch
     initUpdater();
