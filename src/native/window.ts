@@ -254,7 +254,8 @@ export function createMainWindow(options?: { show?: boolean }) {
     if (params.linkURL && /^https?:/.test(params.linkURL)) {
       edit.push({
         label: "Copy link",
-        click: () => clipboard.writeText(params.linkURL),
+        // clipboard.writeText returns a Promise since Electron 44
+        click: () => void Promise.resolve(clipboard.writeText(params.linkURL)).catch((): undefined => undefined),
       });
     }
 

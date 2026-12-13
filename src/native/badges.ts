@@ -14,8 +14,9 @@ export async function setBadgeCount(count: number) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
   // Use Electron's built-in badge API where supported (macOS, some Linux)
-  // (on Windows the overlay icon below is used instead)
-  if (process.platform !== "win32") {
+  // app.setBadgeCount works on macOS only since Electron 44
+  // (Windows uses the overlay icon, Linux the D-Bus launcher entry below)
+  if (process.platform === "darwin") {
     app.setBadgeCount(count === -1 ? 1 : count);
   }
 
