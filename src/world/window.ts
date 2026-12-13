@@ -35,6 +35,46 @@ contextBridge.exposeInMainWorld("native", {
   getDesktopSources: (options: unknown) =>
     ipcRenderer.invoke("get-desktop-sources", options),
 
+  /**
+   * Watch for windows worth sharing (call on joining voice, `false` on
+   * leaving). Resolves to whether watching is on: false when turned off or
+   * when this system cannot list windows quietly (macOS without the Screen
+   * Recording permission, Linux on Wayland).
+   */
+  setScreenShareWatch: (enabled: boolean, options?: { keywords?: string[] }) =>
+    ipcRenderer.invoke(
+      "set-screen-share-watch",
+      enabled,
+      options,
+    ) as Promise<boolean>,
+
+  /**
+   * Called when a window whose title has a keyword opens, changes to such a
+   * title or comes to the front. Returns a function that stops listening.
+   */
+  onShareableWindow: (
+    callback: (window: {
+      id: string;
+      name: string;
+      keyword: string;
+      reason: "opened" | "focused";
+    }) => void,
+  ) => {
+    const listener = (
+      _: unknown,
+      window: {
+        id: string;
+        name: string;
+        keyword: string;
+        reason: "opened" | "focused";
+      },
+    ) => callback(window);
+    ipcRenderer.on("shareable-window", listener);
+    return () => {
+      ipcRenderer.off("shareable-window", listener);
+    };
+  },
+
   restartToUpdate: () => ipcRenderer.send("restart-to-update"),
 
   onUpdateAvailable: (callback: () => void) =>

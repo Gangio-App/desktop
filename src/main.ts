@@ -8,6 +8,7 @@ import started from "electron-squirrel-startup";
 
 import { autoLaunch } from "./native/autoLaunch";
 import "./native/badges";
+import "./native/shareWatch";
 import { config } from "./native/config";
 import { initDiscordRpc } from "./native/discordRpc";
 import { closeSplash, createSplashWindow, sendSplashStatus } from "./native/splash";
