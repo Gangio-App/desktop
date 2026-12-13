@@ -11,7 +11,13 @@ import { app } from "electron";
  * (electron-store, the single-instance lock).
  */
 if (!app.isPackaged) {
-  app.setPath("userData", join(app.getPath("appData"), `${app.getName()}-dev`));
+  app.setPath(
+    "userData",
+    // GANGIO_PROFILE_DIR: a throwaway profile for test runs, so they do not
+    // fight over the single-instance lock with a dev build already running
+    process.env.GANGIO_PROFILE_DIR ||
+      join(app.getPath("appData"), `${app.getName()}-dev`),
+  );
 }
 
 // GANGIO_DEBUG_PORT=9333 pnpm start → attach Chrome DevTools / Playwright
