@@ -118,8 +118,19 @@ function proxy(req, res) {
   req.pipe(up);
 }
 
+// dist'te olmayan uzantılı dosyalar (ör. /shop-assets/*.webp) canlı
+// sunucunun kendi klasörlerinde durur: onları da canlıdan getir.
+function missingAsset(url) {
+  const p = decodeURIComponent(new URL(url, LOCAL).pathname);
+  if (!path.extname(p)) return false;
+  const file = path.join(DIST, p);
+  return !file.startsWith(DIST) || !fs.existsSync(file);
+}
+
 const server = http.createServer((req, res) =>
-  PROXIED.test(req.url) ? proxy(req, res) : serveStatic(req, res),
+  PROXIED.test(req.url) || missingAsset(req.url)
+    ? proxy(req, res)
+    : serveStatic(req, res),
 );
 
 // WebSocket (ws, livekit) yükseltmelerini TLS üzerinden canlıya aktar.
