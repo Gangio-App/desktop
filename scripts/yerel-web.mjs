@@ -19,6 +19,75 @@ const PORT = Number(process.argv[3] || 4180);
 const LOCAL = `http://127.0.0.1:${PORT}`;
 const PROXIED = /^\/(api|ws|autumn|january|livekit|gifbox)(\/|$|\?)/;
 
+// GANGIO_ONIZLEME_YILBASI=1: sunucu tarafı yayına alınmadan yılbaşı mağazasını
+// ve Noel Gang çekilişini görmek için sahte veri. Yalnız önizleme; satın alma
+// ve katılım canlıya gitmez.
+const YILBASI = process.env.GANGIO_ONIZLEME_YILBASI === "1";
+const ADMIN = path.resolve(process.env.GANGIO_ADMIN_PANEL || "../gangio-admin-panel");
+const XMAS_UNTIL = Date.parse("2027-01-07T21:00:00Z");
+const XMAS_ITEMS = [
+  ["xmas-holly-wreath", "Holly Wreath", "frame", null, 900, "rare", "xmas-holly-wreath.svg"],
+  ["xmas-snow-globe", "Snow Globe", "frame", null, 1400, "epic", "xmas-snow-globe.svg"],
+  ["xmas-north-star", "North Star", "frame", null, 2000, "legendary", "xmas-north-star.svg"],
+  ["name-candy-cane", "Candy Cane", "name_effect", "candy-cane", 2000, "epic"],
+  ["name-frostbite", "Frostbite", "name_effect", "frostbite", 2200, "epic"],
+  ["name-tree-lights", "Tree Lights", "name_effect", "tree-lights", 2800, "legendary"],
+  ["name-evergreen", "Evergreen", "name_effect", "evergreen", 1800, "rare"],
+  ["font-mountains-of-christmas", "Mountains of Christmas", "name_font", "mountains-of-christmas", 900, "rare"],
+].map(([id, name, type, style, price, rarity, image]) => ({
+  id, name, type, style, price, rarity,
+  image: image ? "/shop-assets/" + image : null,
+  limited_until: XMAS_UNTIL,
+  collection: "xmas-2026",
+}));
+let raffleJoined = false;
+const raffle = () => ({
+  id: "noel-gang-2026",
+  entry_price: 100,
+  closes_at: Date.parse("2026-12-31T21:00:00Z"),
+  entries: 37 + (raffleJoined ? 1 : 0),
+  joined: raffleJoined,
+  drawn: false,
+  winners: [],
+  you_won: false,
+  winner_count: 3,
+  prize: { frame: "raffle-sans-2026", tag: "ŞANS", badge: "2026 Şans" },
+});
+
+function previewApi(req, res) {
+  const url = req.url.split("?")[0];
+  if (url === "/api/shop/public/raffle" || url === "/api/shop/public/raffle/join") {
+    if (url.endsWith("/join")) raffleJoined = true;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(raffle()));
+    return true;
+  }
+  // yeni görseller henüz sunucuda yok: yerel admin-panel klasöründen
+  const local =
+    url.startsWith("/shop-assets/") ? path.join(ADMIN, "public", url)
+    : url.startsWith("/assets/badges/") ? path.join(ADMIN, "seed-assets", "badges", path.basename(url))
+    : null;
+  if (local && fs.existsSync(local)) {
+    res.writeHead(200, { "content-type": MIME[path.extname(local)] || "application/octet-stream" });
+    fs.createReadStream(local).pipe(res);
+    return true;
+  }
+  return false;
+}
+
+/** /api/shop/public/* yanıtına yılbaşı ürünlerini ekle */
+function withXmas(body) {
+  try {
+    const p = JSON.parse(body);
+    if (!Array.isArray(p.items)) return body;
+    const have = new Set(p.items.map((i) => i.id));
+    p.items = [...XMAS_ITEMS.filter((i) => !have.has(i.id)), ...p.items];
+    return JSON.stringify(p);
+  } catch {
+    return body;
+  }
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -97,11 +166,13 @@ function proxy(req, res) {
       for (const k of Object.keys(h))
         if (k.startsWith("access-control-")) delete h[k];
       const ct = String(h["content-type"] || "");
-      if (ct.includes("json") && /^\/api\/?(\?|$)/.test(req.url)) {
+      const shopJson = YILBASI && ct.includes("json") && req.url.startsWith("/api/shop/public/");
+      if ((ct.includes("json") && /^\/api\/?(\?|$)/.test(req.url)) || shopJson) {
         const chunks = [];
         ur.on("data", (c) => chunks.push(c));
         ur.on("end", () => {
-          const body = rewrite(Buffer.concat(chunks).toString("utf8"));
+          let body = rewrite(Buffer.concat(chunks).toString("utf8"));
+          if (shopJson) body = withXmas(body);
           delete h["content-length"];
           res.writeHead(ur.statusCode, h);
           res.end(body);
@@ -127,11 +198,12 @@ function missingAsset(url) {
   return !file.startsWith(DIST) || !fs.existsSync(file);
 }
 
-const server = http.createServer((req, res) =>
-  PROXIED.test(req.url) || missingAsset(req.url)
+const server = http.createServer((req, res) => {
+  if (YILBASI && previewApi(req, res)) return;
+  return PROXIED.test(req.url) || missingAsset(req.url)
     ? proxy(req, res)
-    : serveStatic(req, res),
-);
+    : serveStatic(req, res);
+});
 
 // WebSocket (ws, livekit) yükseltmelerini TLS üzerinden canlıya aktar.
 server.on("upgrade", (req, socket, head) => {
@@ -154,5 +226,5 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "127.0.0.1", () =>
-  console.log(`yerel web: ${LOCAL}/app  (dist: ${DIST})`),
+  console.log(`yerel web: ${LOCAL}/app  (dist: ${DIST})${YILBASI ? "  [yılbaşı önizleme verisi]" : ""}`),
 );
