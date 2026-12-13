@@ -184,7 +184,9 @@ function proxy(req, res) {
     },
   );
   up.on("error", (e) => {
-    res.writeHead(502).end(String(e));
+    // bağlantı yanıt yarıdayken koparsa başlık zaten gitmiştir
+    if (res.headersSent) res.destroy(e);
+    else res.writeHead(502).end(String(e));
   });
   req.pipe(up);
 }
