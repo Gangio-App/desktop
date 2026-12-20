@@ -1,3 +1,4 @@
+import { attachVoiceOverlay } from "./native/voiceOverlay";
 import { join } from "node:path";
 
 import { BrowserWindow, app, shell } from "electron";
@@ -49,6 +50,7 @@ if (acquiredLock) {
     // Branded splash only while Gangio loads. Updates never block startup.
     const splash = startHidden ? undefined : createSplashWindow();
     createMainWindow({ show: false });
+    attachVoiceOverlay(mainWindow, BUILD_URL.origin);
 
     let revealed = false;
     const reveal = () => {
