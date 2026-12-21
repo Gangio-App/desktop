@@ -16,6 +16,16 @@ contextBridge.exposeInMainWorld("gangioGames", {
   },
 });
 
+contextBridge.exposeInMainWorld("gangioHotkeys", {
+  // bind global shortcuts ({ toggle_mute: "Mod+Shift+M" }); resolves to the ones that got registered
+  set: (bindings:Record<string,string>) => ipcRenderer.invoke("gangio:hotkeys-set", bindings) as Promise<string[]>,
+  onTrigger: (cb:(id:string)=>void) => {
+    const listener = (_e:unknown, id:unknown) => { if (typeof id === "string") cb(id); };
+    ipcRenderer.on("gangio:hotkey", listener);
+    return () => ipcRenderer.removeListener("gangio:hotkey", listener);
+  },
+});
+
 contextBridge.exposeInMainWorld("gangioPtt", {
   // global key listening only exists on Windows for now
   supported: process.platform === "win32",

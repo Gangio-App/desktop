@@ -1,4 +1,5 @@
 import { attachGameDetection } from "./native/games";
+import { attachHotkeys } from "./native/hotkeys";
 import { attachPushToTalk } from "./native/pushToTalk";
 import { attachVoiceOverlay } from "./native/voiceOverlay";
 import { join } from "node:path";
@@ -55,6 +56,7 @@ if (acquiredLock) {
     attachVoiceOverlay(mainWindow, BUILD_URL.origin);
     attachGameDetection(mainWindow);
     attachPushToTalk(mainWindow);
+    attachHotkeys(mainWindow);
 
     let revealed = false;
     const reveal = () => {
@@ -143,6 +145,7 @@ if (acquiredLock) {
       attachVoiceOverlay(mainWindow, BUILD_URL.origin);
       attachGameDetection(mainWindow);
       attachPushToTalk(mainWindow);
+      attachHotkeys(mainWindow);
     } else {
       mainWindow.show();
       mainWindow.focus();
