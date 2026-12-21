@@ -5,28 +5,28 @@ type Person = {
   avatar?:string; channel?:string; server?:string;
 };
 const hotkey = "CommandOrControl+Shift+O";
-const WIDTH = 300, HEADER = 34, ROW = 38;
+const WIDTH = 280, HEADER = 28, ROW = 38;
 // Floats straight over the game: no card, only small labels that stay readable on any picture.
 const markup = `<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https:">
 <style>
 html,body{margin:0;background:transparent;overflow:hidden}
-body{color:#fff;font:600 14px system-ui,'Segoe UI',sans-serif;text-shadow:0 1px 3px #000c}
-header{display:flex;align-items:center;gap:7px;height:28px;padding:0 4px 6px;font-size:13px;letter-spacing:.01em}
-header svg{flex:none;opacity:.9}
-header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header small{color:#d9d3f5;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body{color:#fff;font:600 14px system-ui,'Segoe UI',sans-serif;text-shadow:0 1px 2px #000d,0 0 6px #0008}
+header{display:flex;align-items:center;gap:6px;height:24px;padding:0 2px 4px;font-size:12px;color:#d8d5e6}
+header svg{flex:none;opacity:.8}
+header b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header small{color:#a9a5bd;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 section{display:grid;gap:6px}
-.row{display:flex;align-items:center;gap:8px;height:32px}
-.av{position:relative;flex:none;width:32px;height:32px;border-radius:50%;background:#3b3558 center/cover;box-shadow:0 0 0 2px #0009}
+.row{display:flex;align-items:center;gap:9px;height:32px}
+.av{flex:none;width:28px;height:28px;border-radius:50%;background:#4a4466;opacity:.55}
 .av img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
-.speaking .av{box-shadow:0 0 0 2px #45efae,0 0 0 4px #45efae44}
-.tag{display:flex;align-items:center;gap:6px;max-width:210px;height:24px;padding:0 9px;border-radius:8px;background:#0b0a14a8}
-.tag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
-.off .tag span{color:#e8e5f3}
-svg.ic{flex:none;width:15px;height:15px}
-.red{color:#ff6b6f}
-.live{flex:none;padding:1px 6px;border-radius:5px;background:#7c5cff;font:800 10px system-ui;letter-spacing:.05em}
+.tag{display:flex;align-items:center;gap:6px;max-width:220px}
+.tag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:#9d9aae}
+.speaking .av{opacity:1}
+.speaking .tag span{color:#f4f2ee}
+svg.ic{flex:none;width:14px;height:14px;color:#c9c6d6}
+svg.red{color:#ff7478}
+.live{flex:none;padding:0 5px;border-radius:4px;background:#7c5cff;font:800 9px/15px system-ui;letter-spacing:.05em;text-shadow:none}
 </style><header></header><section></section>`;
 const icon = {
   channel:'<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a1 1 0 0 0-1 1v8.3A3.5 3.5 0 1 0 13 15.5V6h3a1 1 0 0 0 0-2h-3a1 1 0 0 0-1-1Z" opacity="0"/><path d="M3 10v4a1 1 0 0 0 1 1h3l4.3 3.4A1 1 0 0 0 13 17.6V6.4a1 1 0 0 0-1.7-.8L7 9H4a1 1 0 0 0-1 1Zm13.5-2.1a1 1 0 0 0-.1 1.4 4.5 4.5 0 0 1 0 5.4 1 1 0 1 0 1.6 1.2 6.5 6.5 0 0 0 0-7.8 1 1 0 0 0-1.5-.2Z"/></svg>',
