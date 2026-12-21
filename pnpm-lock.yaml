@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@electron-forge/maker-appx':
-        specifier: ^7.9.0
-        version: 7.9.0
       '@homebridge/dbus-native':
         specifier: ^0.7.2
         version: 0.7.2
@@ -29,13 +26,13 @@ importers:
       electron-store:
         specifier: ^10.1.0
         version: 10.1.0
-      update-electron-app:
-        specifier: ^3.1.1
-        version: 3.1.1
       utf-8-validate:
         specifier: ^6.0.5
         version: 6.0.5
     devDependencies:
+      '@electron-forge/maker-appx':
+        specifier: ^7.9.0
+        version: 7.9.0
       '@electron-forge/cli':
         specifier: ^7.9.0
         version: 7.9.0(encoding@0.1.13)

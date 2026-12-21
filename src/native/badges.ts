@@ -19,16 +19,16 @@ export async function setBadgeCount(count: number) {
       if (count === 0) {
         mainWindow.setOverlayIcon(null, "No Notifications");
       } else {
-        if (!nativeIcons[count]) {
-          const badgeId = count === -1 ? "-1" : Math.min(count, 10);
-          nativeIcons[count] = nativeImage.createFromDataURL(
+        const badgeId = count === -1 ? -1 : Math.min(count, 10);
+        if (!nativeIcons[badgeId]) {
+          nativeIcons[badgeId] = nativeImage.createFromDataURL(
             await import(`../../assets/desktop/badges/${badgeId}.ico?asset`).then(
               (asset) => asset.default,
             ),
           );
         }
         mainWindow.setOverlayIcon(
-          nativeIcons[count],
+          nativeIcons[badgeId],
           count === -1 ? `Unread Messages` : `${count} Notifications`,
         );
       }

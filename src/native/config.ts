@@ -180,16 +180,16 @@ class Config {
   }
 
   set discordRpc(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "discordRpc",
+      value,
+    );
+
     if (value) {
       initDiscordRpc();
     } else {
       destroyDiscordRpc();
     }
-
-    (store as never as { set(k: string, value: boolean): void }).set(
-      "discordRpc",
-      value,
-    );
 
     this.sync();
   }

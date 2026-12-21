@@ -6,16 +6,17 @@ on:
       - 'v*'
 
 jobs:
-  publish:
-    name: Publish App
+  build:
+    name: Build ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
 
     permissions:
-      contents: write
+      contents: read
 
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
 
     steps:
       - name: Checkout
@@ -29,9 +30,6 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${PKG}. Bump package.json before tagging."
             exit 1
           fi
-
-      - name: Checkout assets
-        run: git -c submodule."assets".update=checkout submodule update --init assets
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -47,43 +45,54 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Generate macOS ICNS
-        if: matrix.os == 'macos-latest'
+      - name: Package Apple Silicon app
+        if: runner.os == 'macOS'
         run: |
-          set -euo pipefail
-          mkdir -p assets/desktop/Gangio.iconset
-          SOURCE_ICON="assets/desktop/icon@3x.png"
-          test -f "$SOURCE_ICON"
-          sips -s format png -z 16 16 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_16x16.png
-          sips -s format png -z 32 32 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_16x16@2x.png
-          sips -s format png -z 32 32 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_32x32.png
-          sips -s format png -z 64 64 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_32x32@2x.png
-          sips -s format png -z 128 128 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_128x128.png
-          sips -s format png -z 256 256 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_128x128@2x.png
-          sips -s format png -z 256 256 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_256x256.png
-          sips -s format png -z 512 512 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_256x256@2x.png
-          sips -s format png -z 512 512 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_512x512.png
-          sips -s format png -z 1024 1024 "$SOURCE_ICON" --out assets/desktop/Gangio.iconset/icon_512x512@2x.png
           iconutil -c icns assets/desktop/Gangio.iconset -o assets/desktop/icon.icns
-          rm -rf assets/desktop/Gangio.iconset
+          pnpm exec electron-forge make --arch=arm64
+          lipo out/*-darwin-arm64/*.app/Contents/MacOS/* -verify_arch arm64
 
-      - name: Make
+      - name: Package Windows app
+        if: runner.os == 'Windows'
         run: pnpm run make
 
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: desktop-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
             out/make/**/*.zip
-            out/make/**/*.deb
-            out/make/**/*.flatpak
             out/make/**/*.exe
-            out/make/**/*.dmg
-            out/make/**/*.rpm
             out/make/**/*.nupkg
             out/make/**/RELEASES
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: installers
+      - name: Collect and verify both platforms
+        run: |
+          set -eu
+          mkdir release
+          find installers -type f -exec cp {} release/ \;
+          version="${GITHUB_REF_NAME#v}"
+          cd release
+          test -s "Gangio-darwin-arm64-$version.zip"
+          test -s "Gangio-win32-x64-$version.zip"
+          test -s "Gangio-$version-full.nupkg"
+          test -s gangio-desktop-setup.exe
+          grep -F "Gangio-$version-full.nupkg" RELEASES
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          fail_on_unmatched_files: true
           draft: false
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

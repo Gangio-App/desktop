@@ -38,5 +38,18 @@ class NativeNotification extends (OldNotification as any) {
 }
 
 (window as any).Notification = NativeNotification;
-(window as any).Notification.permission = "granted";
-(window as any).Notification.requestPermission = async () => "granted";
+// `permission` is a getter-only static inherited from Notification: a plain
+// assignment throws and used to abort the whole preload (no overlay bridge).
+try {
+  Object.defineProperty(NativeNotification, "permission", {
+    get: () => "granted",
+    configurable: true,
+  });
+  Object.defineProperty(NativeNotification, "requestPermission", {
+    value: async () => "granted",
+    configurable: true,
+    writable: true,
+  });
+} catch (err) {
+  console.warn("Could not override Notification permission", err);
+}

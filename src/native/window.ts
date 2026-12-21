@@ -11,7 +11,7 @@ import {
   Notification,
 } from "electron";
 
-import windowIconAsset from "../../assets/desktop/hicolor/512x512.png?asset";
+import windowIconAsset from "../../assets/desktop/hicolor/128x128.png?asset";
 
 import { config } from "./config";
 import { GANGIO_ORIGIN } from "./domain";
@@ -61,7 +61,7 @@ export function createMainWindow(options?: { show?: boolean }) {
       preload: join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: true,
+      spellcheck: config.spellchecker,
     },
   });
 
@@ -205,9 +205,11 @@ export function createMainWindow(options?: { show?: boolean }) {
 
   // handle desktop capture sources
   ipcMain.handle("get-desktop-sources", async (_, options: { types?: string[]; thumbnailSize?: { width: number; height: number }; fetchWindowIcons?: boolean }) => {
+    // Bound the picker previews, never the actual capture stream.
+    const size = options.thumbnailSize ?? {width: 256, height: 256};
     const sources = await desktopCapturer.getSources({
       types: options.types || ["window", "screen"],
-      thumbnailSize: options.thumbnailSize || { width: 500, height: 500 },
+      thumbnailSize: {width: Math.min(size.width, 256), height: Math.min(size.height, 256)},
       fetchWindowIcons: options.fetchWindowIcons ?? true
     });
     return sources.map((source) => ({
@@ -215,7 +217,7 @@ export function createMainWindow(options?: { show?: boolean }) {
       name: source.name,
       display_id: source.display_id,
       thumbnailDataUrl: source.thumbnail.toDataURL(),
-      appIconDataUrl: source.appIcon ? source.appIcon.toDataURL() : undefined,
+      appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.resize({width:32,height:32}).toDataURL() : undefined,
     }));
   });
 

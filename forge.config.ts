@@ -140,6 +140,7 @@ if (!process.env.PLATFORM) {
 }
 
 const config: ForgeConfig = {
+  outDir: process.env.GANGIO_OUT_DIR || "out",
   packagerConfig: {
     asar: true,
     name: STRINGS.name,

@@ -6,7 +6,7 @@ import started from "electron-squirrel-startup";
 
 import { autoLaunch } from "./native/autoLaunch";
 import { config } from "./native/config";
-import { initDiscordRpc } from "./native/discordRpc";
+import { destroyDiscordRpc, initDiscordRpc } from "./native/discordRpc";
 import { closeSplash, createSplashWindow, sendSplashStatus } from "./native/splash";
 import { initTray } from "./native/tray";
 import { initUpdater } from "./native/updater";
@@ -110,6 +110,7 @@ if (acquiredLock) {
     // Setup UI/Tray
     initTray();
     initDiscordRpc("Gangio");
+    app.once("before-quit", destroyDiscordRpc);
 
     // Fix for notifications
     app.name = "Gangio";
@@ -135,6 +136,7 @@ if (acquiredLock) {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createMainWindow();
+      attachVoiceOverlay(mainWindow, BUILD_URL.origin);
     } else {
       mainWindow.show();
       mainWindow.focus();

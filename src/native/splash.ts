@@ -1,6 +1,6 @@
 import { BrowserWindow, nativeImage } from "electron";
 
-import windowIconAsset from "../../assets/desktop/hicolor/512x512.png?asset";
+import windowIconAsset from "../../assets/desktop/hicolor/128x128.png?asset";
 
 export type SplashPhase = "starting" | "offline";
 

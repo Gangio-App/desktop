@@ -1,9 +1,9 @@
 {
   "name": "gangio-desktop",
   "productName": "Gangio",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "main": ".vite/build/main.js",
-  "repository": "Gangio-App/for-desktop",
+  "repository": "Gangio-App/desktop",
   "scripts": {
     "start": "electron-forge start",
     "package": "electron-forge package",
@@ -21,6 +21,7 @@
     "email": "quancanna@gmail.com"
   },
   "devDependencies": {
+    "@electron-forge/maker-appx": "^7.9.0",
     "@electron-forge/cli": "^7.9.0",
     "@electron-forge/maker-deb": "^7.9.0",
     "@electron-forge/maker-flatpak": "^7.9.0",
@@ -49,14 +50,12 @@
     "vite": "^5.4.20"
   },
   "dependencies": {
-    "@electron-forge/maker-appx": "^7.9.0",
     "@homebridge/dbus-native": "^0.7.2",
     "auto-launch": "^5.0.6",
     "bufferutil": "^4.0.9",
     "discord-rpc": "^4.0.1",
     "electron-squirrel-startup": "^1.0.1",
     "electron-store": "^10.1.0",
-    "update-electron-app": "^3.1.1",
     "utf-8-validate": "^6.0.5"
   },
   "packageManager": "pnpm@10.18.1+sha512.77a884a165cbba2d8d1c19e3b4880eee6d2fcabd0d879121e282196b80042351d5eb3ca0935fa599da1dc51265cc68816ad2bddd2a2de5ea9fdf92adbec7cd34"

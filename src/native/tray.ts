@@ -1,7 +1,6 @@
 import { Menu, Tray, nativeImage } from "electron";
 
 import trayIconAsset from "../../assets/desktop/hicolor/64x64.png?asset";
-import macOsTrayIconAsset from "../../assets/desktop/iconTemplate.png?asset";
 import { version } from "../../package.json";
 
 import {
@@ -20,14 +19,9 @@ onUpdateStatus(() => updateTrayMenu());
 
 // Create and resize tray icon for macOS
 function createTrayIcon() {
-  if (process.platform === "darwin") {
-    const image = nativeImage.createFromDataURL(macOsTrayIconAsset);
-    const resized = image.resize({ width: 20, height: 20 });
-    resized.setTemplateImage(true);
-    return resized;
-  } else {
-    return nativeImage.createFromDataURL(trayIconAsset);
-  }
+  const image = nativeImage.createFromDataURL(trayIconAsset);
+  return process.platform === "darwin" ? image.resize({ width: 18, height: 18 }) : image;
+
 }
 
 export function initTray() {
@@ -35,7 +29,6 @@ export function initTray() {
   tray = new Tray(trayIcon);
   updateTrayMenu();
   tray.setToolTip("Gangio for Desktop");
-  tray.setImage(trayIcon);
   tray.on("click", () => {
     if (!mainWindow) return;
     if (mainWindow.isVisible()) {

@@ -23,14 +23,20 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
   let ready = false;
   let registered = false;
 
+  function releaseWindow() {
+    const win = overlay;
+    overlay = undefined;
+    ready = false;
+    previous = "";
+    if (win && !win.isDestroyed()) win.destroy();
+  }
+
   function close() {
     if (registered) globalShortcut.unregister(hotkey);
     registered = false;
-    ready = hidden = false;
+    hidden = false;
     people = [];
-    previous = "";
-    overlay?.destroy();
-    overlay = undefined;
+    releaseWindow();
   }
 
   function paint() {
@@ -54,8 +60,8 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
     }).catch(()=>{if(target === overlay) close()});
   }
 
-  ipcMain.on("gangio:voice-overlay",(event, data:unknown)=>{
-    if (owner.isDestroyed() || event.sender !== owner.webContents ||
+  const receive = (event:Electron.IpcMainEvent, data:unknown) => {
+    if (owner.isDestroyed() || !event.senderFrame || event.sender !== owner.webContents ||
         event.senderFrame !== owner.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) return;
     if (!Array.isArray(data) || !data.length) return close();
@@ -63,6 +69,18 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
       name:typeof p?.name === "string" ? p.name.slice(0,48) : "Gangio",
       speaking:p?.speaking === true, muted:p?.muted === true,
     }));
+    if (!registered) {
+      registered = globalShortcut.register(hotkey, () => {
+        hidden = !hidden;
+        if (hidden) releaseWindow();
+        else render();
+      });
+    }
+    render();
+  };
+
+  function render() {
+    if (hidden) return;
     if (!overlay) {
       const area = screen.getPrimaryDisplay().workArea;
       const win = overlay = new BrowserWindow({
@@ -76,15 +94,14 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
       win.webContents.once("did-finish-load",()=>{if(win===overlay){ready=true;paint()}});
       win.on("closed",()=>{if(win===overlay){overlay=undefined;close()}});
       void win.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(markup)).catch(()=>{if(win===overlay)close()});
-      registered = globalShortcut.register(hotkey,()=>{
-        hidden = !hidden;
-        if(hidden) overlay?.hide();
-        else {previous="";paint()}
-      });
     }
     paint();
+  }
+  ipcMain.on("gangio:voice-overlay",receive);
+  owner.once("closed",()=>{
+    ipcMain.removeListener("gangio:voice-overlay",receive);
+    close();
   });
-  owner.on("closed",close);
   owner.webContents.on("render-process-gone",close);
   owner.webContents.on("did-start-navigation",(_e,_url,inPlace,main)=>{if(main&&!inPlace)close()});
 }

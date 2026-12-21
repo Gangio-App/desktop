@@ -14,7 +14,7 @@ import { mainWindow } from "./window";
 
 export type UpdateStatus = "none" | "checking" | "downloading" | "ready";
 
-const REPO = "Gangio-App/for-desktop";
+const REPO = "Gangio-App/desktop";
 const FIRST_CHECK_MS = 8_000;
 const INTERVAL_MS = 60 * 60 * 1000;
 
@@ -49,7 +49,7 @@ export const canUpdate = () =>
  * Ask the update server for a newer version (no-op while busy or ready)
  */
 export function checkForUpdates() {
-  if (!canUpdate() || status === "downloading" || status === "ready") return;
+  if (!canUpdate() || status !== "none") return;
   setStatus("checking");
   try {
     autoUpdater.checkForUpdates();
