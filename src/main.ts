@@ -1,3 +1,5 @@
+import { attachGameDetection } from "./native/games";
+import { attachPushToTalk } from "./native/pushToTalk";
 import { attachVoiceOverlay } from "./native/voiceOverlay";
 import { join } from "node:path";
 
@@ -51,6 +53,8 @@ if (acquiredLock) {
     const splash = startHidden ? undefined : createSplashWindow();
     createMainWindow({ show: false });
     attachVoiceOverlay(mainWindow, BUILD_URL.origin);
+    attachGameDetection(mainWindow);
+    attachPushToTalk(mainWindow);
 
     let revealed = false;
     const reveal = () => {
@@ -137,6 +141,8 @@ if (acquiredLock) {
     if (BrowserWindow.getAllWindows().length === 0) {
       createMainWindow();
       attachVoiceOverlay(mainWindow, BUILD_URL.origin);
+      attachGameDetection(mainWindow);
+      attachPushToTalk(mainWindow);
     } else {
       mainWindow.show();
       mainWindow.focus();
