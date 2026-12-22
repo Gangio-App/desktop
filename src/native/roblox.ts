@@ -10,17 +10,50 @@ const MAX_FIRST_READ = 16 * 1024 * 1024;
 
 export type Joined = { universe?: string; place?: string } | null;
 
-const EVENT =
-  /! Joining game '[0-9a-f-]{36}' place (\d+)|game_join_loadtime:.*?universeid:(\d+)|Time to disconnect replication data:/gi;
+/** What one log says so far */
+export interface Session {
+  at: Joined;
+  /** when the current experience was joined, from the log's own clock */
+  joined: number;
+  /** a join was started and the connection isn't up yet */
+  joining: boolean;
+  /** connections that are up: two for a moment while switching experiences */
+  open: number;
+}
 
-/** Walk through new log text: the last join or leave in it decides where we are */
-export function follow(text: string, at: Joined): Joined {
-  for (const m of text.matchAll(EVENT)) {
-    if (m[1]) at = { place: m[1] };
-    else if (m[2]) at = { ...at, universe: m[2] };
-    else at = null;
+export const newSession = (): Session => ({ at: null, joined: 0, joining: false, open: 0 });
+
+const EVENT =
+  /! Joining game '[0-9a-f-]{36}' place (\d+)|game_join_loadtime:.*?universeid:(\d+)|(Replicator created:|serverId:)|(Time to disconnect replication data:)|(leaveUGCGameInternal)/i;
+
+/**
+ * Walk through new log text. When someone switches experiences, the old
+ * connection can close before or after the new one opens, so a disconnect only
+ * means "left" when no other experience is open or being joined.
+ */
+export function follow(text: string, session: Session): Session {
+  const s = { ...session };
+  for (const line of text.split("\n")) {
+    const m = EVENT.exec(line);
+    if (!m) continue;
+    if (m[1]) {
+      s.at = { place: m[1] };
+      s.joined = Date.parse(line.slice(0, line.indexOf(","))) || s.joined + 1;
+      s.joining = true;
+    } else if (m[2]) {
+      if (s.at) s.at = { ...s.at, universe: m[2] };
+    } else if (m[3]) {
+      if (s.joining) s.open++;
+      s.joining = false;
+    } else if (m[4]) {
+      const switching = s.open > (s.joining ? 0 : 1);
+      s.open = Math.max(0, s.open - 1);
+      if (!switching) Object.assign(s, newSession());
+    } else {
+      Object.assign(s, newSession()); // back in the Roblox menu
+    }
   }
-  return at;
+  return s;
 }
 
 /** "[UPDATE 21] Adopt Me!" -> "Adopt Me!" */
@@ -59,66 +92,84 @@ async function nameOf(at: NonNullable<Joined>): Promise<string | null> {
   }
 }
 
+interface Log extends Session {
+  read: number;
+  rest: string;
+}
+
+// a new Roblox window can open a little before the old one is gone
+const OVERLAP = 15_000;
+
 export class RobloxWatcher {
-  #file?: string;
-  #read = 0;
-  #rest = "";
-  #at: Joined = null;
+  #logs = new Map<string, Log>();
   #since = 0;
 
   constructor(private folder = join(process.env.LOCALAPPDATA ?? "", "Roblox", "logs")) {}
 
   reset() {
-    this.#file = undefined;
-    this.#read = 0;
-    this.#rest = "";
-    this.#at = null;
+    this.#logs.clear();
     this.#since = 0;
   }
 
   /** Name of the experience being played, or null in the Roblox menu */
   async current(): Promise<string | null> {
     this.#since ||= Date.now();
+    let at: Joined;
     try {
-      await this.#readLog();
+      at = await this.#playing();
     } catch {
-      return null; // no log folder, or the file was rotated away
+      return null; // no log folder, or a file was rotated away
     }
-    return this.#at ? nameOf(this.#at) : null;
+    return at ? nameOf(at) : null;
   }
 
-  async #readLog() {
-    let newest: { path: string; at: number } | undefined;
+  /**
+   * Starting an experience from the website opens another Roblox, with its own
+   * log, that either takes over or hands the join to the one already open. So
+   * every live log is followed and the latest join wins.
+   */
+  async #playing(): Promise<Joined> {
+    const found: { path: string; changed: number; created: number }[] = [];
     for (const name of await readdir(this.folder)) {
       if (!name.includes("Player") || !name.endsWith(".log")) continue;
       const path = join(this.folder, name);
-      const { mtimeMs } = await stat(path);
+      const { mtimeMs, birthtimeMs } = await stat(path);
       // a log that stopped before Roblox started belongs to an earlier session
-      if (path !== this.#file && mtimeMs < this.#since - 60_000) continue;
-      if (!newest || mtimeMs > newest.at) newest = { path, at: mtimeMs };
+      if (!this.#logs.has(path) && mtimeMs < this.#since - 60_000) continue;
+      found.push({ path, changed: mtimeMs, created: birthtimeMs });
     }
-    if (!newest) return;
-    if (newest.path !== this.#file) {
-      this.#file = newest.path;
-      this.#read = 0;
-      this.#rest = "";
-      this.#at = null;
+    const newest = Math.max(...found.map((f) => f.created));
+    let best: Log | undefined;
+    for (const f of found) {
+      // it went quiet when a newer Roblox opened: that one was closed
+      if (f.created < newest && f.changed < newest + OVERLAP && Date.now() > newest + OVERLAP) {
+        this.#logs.delete(f.path);
+        continue;
+      }
+      const log = await this.#readLog(f.path);
+      if (log.at && (!best || log.joined > best.joined)) best = log;
     }
-    const handle = await open(newest.path, "r");
+    return best?.at ?? null;
+  }
+
+  async #readLog(path: string): Promise<Log> {
+    let log = this.#logs.get(path) ?? { ...newSession(), read: 0, rest: "" };
+    const handle = await open(path, "r");
     try {
       const { size } = await handle.stat();
-      const from = Math.max(this.#read, size - MAX_FIRST_READ);
-      if (size <= from) return;
-      const buffer = Buffer.alloc(size - from);
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-      this.#read = from + bytesRead;
-      // keep the unfinished last line for the next read
-      const text = this.#rest + buffer.toString("latin1", 0, bytesRead);
-      const end = text.lastIndexOf("\n") + 1;
-      this.#rest = text.slice(end);
-      this.#at = follow(text.slice(0, end), this.#at);
+      const from = Math.max(log.read, size - MAX_FIRST_READ);
+      if (size > from) {
+        const buffer = Buffer.alloc(size - from);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+        // keep the unfinished last line for the next read
+        const text = log.rest + buffer.toString("latin1", 0, bytesRead);
+        const end = text.lastIndexOf("\n") + 1;
+        log = { ...follow(text.slice(0, end), log), read: from + bytesRead, rest: text.slice(end) };
+      }
     } finally {
       await handle.close();
     }
+    this.#logs.set(path, log);
+    return log;
   }
 }
