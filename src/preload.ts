@@ -1,5 +1,7 @@
 import "./world/config";
 import "./world/window";
+import "./world/animations";
+import "./world/offline";
 
 import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("gangioVoiceOverlay", {

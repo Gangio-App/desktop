@@ -1,9 +1,11 @@
 nodeLinker: hoisted
 
 onlyBuiltDependencies:
-  - bufferutil
   - electron
   - electron-winstaller
   - esbuild
   - register-scheme
-  - utf-8-validate
+
+overrides:
+  # Electron Forge's native rebuild must know the Electron 45 ABI
+  node-abi: ^3.104.0

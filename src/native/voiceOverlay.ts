@@ -35,9 +35,54 @@ const icon = {
   video:'<svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1.6l5 2.9A1 1 0 0 0 22 16.5v-9a1 1 0 0 0-1.5-.8L15 9.6V8a2 2 0 0 0-2-2H4Z"/></svg>',
 };
 
+// Runs once in the overlay. Someone starting to speak is by far the most common
+// update: that only switches a class, rows and pictures are not built again.
+const painter = `{
+  const icon = ${JSON.stringify(icon)};
+  const head = document.querySelector('header'), list = document.querySelector('section');
+  let place = '', built = [];
+  const build = (p) => {
+    const row=document.createElement('div'), av=document.createElement('div'), tag=document.createElement('div'), label=document.createElement('span');
+    row.className='row';
+    av.className='av';
+    if (p.avatar) { const img=document.createElement('img'); img.src=p.avatar; img.alt=''; img.onerror=()=>img.remove(); av.append(img); }
+    tag.className='tag'; label.textContent=p.name; tag.append(label);
+    if (p.sharing) { const live=document.createElement('i'); live.className='live'; live.textContent='LIVE'; live.style.fontStyle='normal'; tag.append(live); }
+    if (p.video) tag.insertAdjacentHTML('beforeend', icon.video);
+    if (p.muted) tag.insertAdjacentHTML('beforeend', icon.mute);
+    if (p.deafened) tag.insertAdjacentHTML('beforeend', icon.deaf);
+    row.append(av,tag);
+    return row;
+  };
+  window.paint = (people) => {
+    const where = JSON.stringify([people[0]?.channel, people[0]?.server]);
+    if (where !== place) {
+      place = where;
+      head.replaceChildren();
+      if (people[0]?.channel) {
+        const label=document.createElement('b'), server=document.createElement('small');
+        head.insertAdjacentHTML('beforeend', icon.channel);
+        label.textContent=people[0].channel; head.append(label);
+        if (people[0].server) { server.textContent=people[0].server; head.append(server); }
+      }
+    }
+    built = people.map((p, i) => {
+      const key = JSON.stringify([p.name, p.avatar, p.muted, p.deafened, p.sharing, p.video]);
+      const old = built[i];
+      const next = old?.key === key ? old : { key, row: build(p) };
+      next.row.classList.toggle('speaking', p.speaking);
+      if (next !== old) old ? old.row.replaceWith(next.row) : list.append(next.row);
+      return next;
+    });
+    while (list.children.length > built.length) list.lastChild.remove();
+  };
+}
+0`; // a function as the result could not be sent back
+
 export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
   let overlay:BrowserWindow | undefined;
   let previous = "";
+  let previousHeight = 0;
   let people:Person[] = [];
   let hidden = false;
   let ready = false;
@@ -48,6 +93,7 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
     overlay = undefined;
     ready = false;
     previous = "";
+    previousHeight = 0;
     if (win && !win.isDestroyed()) win.destroy();
   }
 
@@ -66,32 +112,10 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
     if (rows === previous) return;
     previous = rows;
     const target = overlay;
-    const head = people[0];
-    target.setContentSize(WIDTH, HEADER + people.length * ROW);
-    void target.webContents.executeJavaScript(`{
-      const people = ${rows}, icon = ${JSON.stringify(icon)};
-      const head = document.querySelector('header'), list = document.querySelector('section');
-      head.replaceChildren();
-      if (people[0]?.channel) {
-        const label=document.createElement('b'), place=document.createElement('small');
-        head.insertAdjacentHTML('beforeend', icon.channel);
-        label.textContent=people[0].channel; head.append(label);
-        if (people[0].server) { place.textContent=people[0].server; head.append(place); }
-      }
-      list.replaceChildren(...people.map(p=>{
-        const row=document.createElement('div'), av=document.createElement('div'), tag=document.createElement('div'), label=document.createElement('span');
-        row.className='row'+(p.speaking?' speaking':'')+(p.muted||p.deafened?' off':'');
-        av.className='av';
-        if (p.avatar) { const img=document.createElement('img'); img.src=p.avatar; img.alt=''; img.onerror=()=>img.remove(); av.append(img); }
-        tag.className='tag'; label.textContent=p.name; tag.append(label);
-        if (p.sharing) { const live=document.createElement('i'); live.className='live'; live.textContent='LIVE'; live.style.fontStyle='normal'; tag.append(live); }
-        if (p.video) tag.insertAdjacentHTML('beforeend', icon.video);
-        if (p.muted) tag.insertAdjacentHTML('beforeend', icon.mute);
-        if (p.deafened) tag.insertAdjacentHTML('beforeend', icon.deaf);
-        row.append(av,tag);
-        return row;
-      }));
-    }`).then(() => {
+    const height = HEADER + people.length * ROW;
+    if (height !== previousHeight) target.setContentSize(WIDTH, height);
+    previousHeight = height;
+    void target.webContents.executeJavaScript(`paint(${rows})`).then(() => {
       if (target === overlay && !hidden && !target.isVisible()) target.showInactive();
     }).catch(()=>{if(target === overlay) close()});
   }
@@ -133,7 +157,9 @@ export function attachVoiceOverlay(owner:BrowserWindow, origin:string) {
       win.setIgnoreMouseEvents(true);
       win.setAlwaysOnTop(true,"screen-saver");
       win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});
-      win.webContents.once("did-finish-load",()=>{if(win===overlay){ready=true;paint()}});
+      win.webContents.once("did-finish-load",()=>{
+        void win.webContents.executeJavaScript(painter).then(()=>{if(win===overlay){ready=true;paint()}}).catch(()=>{if(win===overlay)close()});
+      });
       win.on("closed",()=>{if(win===overlay){overlay=undefined;close()}});
       void win.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(markup)).catch(()=>{if(win===overlay)close()});
     }

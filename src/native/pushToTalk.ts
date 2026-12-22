@@ -3,12 +3,15 @@ import { type ChildProcess, spawn } from "node:child_process";
 import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 
+import { canReadKeys, isKeyDown } from "./win32";
+
 /**
  * Push to talk that keeps working while a game has focus. A browser page only
- * sees keys while it is focused, so on Windows a tiny PowerShell helper polls
- * the key state and reports press/release. It only runs while a key is bound
- * and you are in a call.
+ * sees keys while it is focused, so on Windows the state of the bound key is
+ * read every few milliseconds, only while a key is bound and you are in a call.
+ * A PowerShell helper does the same where the native call is unavailable.
  */
+const POLL_MS = 15;
 const VK: Record<string, number> = {
   Space: 0x20, Tab: 0x09, CapsLock: 0x14, Enter: 0x0d, Backspace: 0x08,
   Shift: 0x10, Control: 0x11, Alt: 0x12, Mod: 0x11,
@@ -40,6 +43,7 @@ while($true){
 
 export function attachPushToTalk(owner: BrowserWindow) {
   let child: ChildProcess | undefined;
+  let poll: NodeJS.Timeout | undefined;
   let down = false;
 
   const send = (held: boolean) => {
@@ -49,6 +53,8 @@ export function attachPushToTalk(owner: BrowserWindow) {
   };
 
   function stop() {
+    clearInterval(poll);
+    poll = undefined;
     const c = child;
     child = undefined;
     if (c && !c.killed) c.kill();
@@ -60,6 +66,10 @@ export function attachPushToTalk(owner: BrowserWindow) {
     if (process.platform !== "win32") return;
     const vk = vkFor(token);
     if (!vk) return;
+    if (canReadKeys()) {
+      poll = setInterval(() => send(isKeyDown(vk)), POLL_MS);
+      return;
+    }
     const encoded = Buffer.from(script(vk), "utf16le").toString("base64");
     const proc = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
       windowsHide: true,

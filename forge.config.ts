@@ -1,12 +1,12 @@
-import { MakerAppX } from "@electron-forge/maker-appx";
+import { cpSync, existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { MakerDeb } from "@electron-forge/maker-deb";
-import { MakerFlatpak } from "@electron-forge/maker-flatpak";
-import { MakerFlatpakOptionsConfig } from "@electron-forge/maker-flatpak/dist/Config";
 import { MakerSquirrel } from "@electron-forge/maker-squirrel";
 import { MakerZIP } from "@electron-forge/maker-zip";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
-import { PublisherGithub } from "@electron-forge/publisher-github";
+import { PublisherGitHub } from "@electron-forge/publisher-github";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 
@@ -142,13 +142,38 @@ if (!process.env.PLATFORM) {
 const config: ForgeConfig = {
   outDir: process.env.GANGIO_OUT_DIR || "out",
   packagerConfig: {
-    asar: true,
+    // native modules can only be loaded from outside the archive
+    asar: { unpack: "**/*.node" },
     name: STRINGS.name,
     executableName: STRINGS.execName,
     icon: `${ASSET_DIR}/icon`,
   },
-  rebuildConfig: {},
+  // every native module ships a ready-made Node-API file: compiling them again
+  // only made each start and build minutes slower
+  rebuildConfig: { onlyModules: [] },
   makers,
+  hooks: {
+    // The Vite plugin packages its own output only. Add koffi (Windows calls,
+    // src/native/win32.ts) with nothing but the file for this processor.
+    packageAfterCopy: async (_config, buildPath, _version, platform, arch) => {
+      if (platform !== "win32") return;
+      const native = `@koromix/koffi-win32-${arch}`;
+      for (const name of ["koffi", native]) {
+        const from = join(__dirname, "node_modules", name);
+        if (!existsSync(from)) {
+          // the app falls back to slower ways without it
+          console.warn(`[forge] ${name} is not installed, leaving it out`);
+          return;
+        }
+        cpSync(from, join(buildPath, "node_modules", name), {
+          recursive: true,
+          dereference: true,
+          // sources and documentation are not needed to run
+          filter: (path) => !/[\\/]koffi[\\/](doc|vendor|lib)([\\/]|$)|\.(md|cc|hh|h|inc|S|asm|d\.ts)$/.test(path),
+        });
+      }
+    },
+  },
   plugins: [
     new VitePlugin({
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
@@ -181,10 +206,10 @@ const config: ForgeConfig = {
     }),
   ],
   publishers: [
-    new PublisherGithub({
+    new PublisherGitHub({
       repository: {
         owner: "Gangio-App",
-        name: "for-desktop",
+        name: "desktop",
       },
     }),
   ],

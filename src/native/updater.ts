@@ -19,7 +19,7 @@ const FIRST_CHECK_MS = 8_000;
 const INTERVAL_MS = 60 * 60 * 1000;
 
 let status: UpdateStatus = "none";
-let listeners: ((s: UpdateStatus) => void)[] = [];
+const listeners: ((s: UpdateStatus) => void)[] = [];
 let started = false;
 
 export const getUpdateStatus = () => status;

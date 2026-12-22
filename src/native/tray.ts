@@ -43,7 +43,7 @@ export function initTray() {
 export function updateTrayMenu() {
   if (!tray) return;
 
-  const menuItems: any[] = [
+  const menuItems: Electron.MenuItemConstructorOptions[] = [
     { label: `Gangio for Desktop (v${version})`, type: "normal", enabled: false },
     { type: "separator" },
   ];

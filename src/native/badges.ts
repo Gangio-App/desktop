@@ -1,4 +1,4 @@
-import dbus from "@homebridge/dbus-native";
+import type dbus from "@homebridge/dbus-native";
 
 import { NativeImage, app, ipcMain, nativeImage } from "electron";
 
@@ -9,8 +9,14 @@ const nativeIcons: Record<number, NativeImage> = {};
 let sessionBus: dbus.MessageBus | null;
 
 export async function setBadgeCount(count: number) {
+  if (typeof count !== "number" || !Number.isFinite(count)) return;
+  count = Math.max(-1, Math.floor(count));
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
   // Use Electron's built-in badge API where supported (macOS, some Linux)
-  if (app.setBadgeCount) {
+  // app.setBadgeCount works on macOS only since Electron 44
+  // (Windows uses the overlay icon, Linux the D-Bus launcher entry below)
+  if (process.platform === "darwin") {
     app.setBadgeCount(count === -1 ? 1 : count);
   }
 
@@ -37,6 +43,9 @@ export async function setBadgeCount(count: number) {
     case "linux":
       // Send D-Bus message for Linux launchers (libunity support)
       try {
+        // only Linux needs this library
+        const { default: dbus } = await import("@homebridge/dbus-native");
+        // @ts-expect-error sessionBus exists at runtime but is missing from the typings
         if (!sessionBus) sessionBus = dbus.sessionBus();
         if (sessionBus) {
           // @ts-expect-error undocumented API
@@ -59,13 +68,13 @@ export async function setBadgeCount(count: number) {
             ],
           });
         }
-      } catch (e) {
+      } catch {
         // DBus might not be available or supported
       }
       break;
 
     case "darwin":
-      app.dock.setBadge(count === -1 ? "•" : count === 0 ? "" : count.toString());
+      app.dock?.setBadge(count === -1 ? "•" : count === 0 ? "" : count.toString());
       break;
   }
 }

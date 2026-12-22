@@ -4,6 +4,7 @@ import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 
 import { RobloxWatcher } from "./roblox";
+import { processNames } from "./win32";
 
 /**
  * Running-game detection for activity status. Looks at the process list every
@@ -169,14 +170,12 @@ const GAMES: Record<string, string> = {
   "wolfteam.exe": "Wolfteam",
   "zula.exe": "Zula",
   "metin2client.exe": "Metin2",
-  "ready or not.exe": "Ready or Not",
   "slaythespire.exe": "Slay the Spire",
   "vampire survivors.exe": "Vampire Survivors",
   "dontstarvetogether.exe": "Don't Starve Together",
   "dst_x64.exe": "Don't Starve Together",
   "oxygennotincluded.exe": "Oxygen Not Included",
   "deadcells.exe": "Dead Cells",
-  "subnautica.exe": "Subnautica",
   "theforest.exe": "The Forest",
   "sonsoftheforest.exe": "Sons Of The Forest",
   "thesims4.exe": "The Sims 4",
@@ -190,8 +189,15 @@ const GAMES: Record<string, string> = {
 };
 
 const INTERVAL = 10_000;
+// starting tasklist costs over a second of CPU time: only a last resort
+const TASKLIST_INTERVAL = 60_000;
 
-function listProcesses(): Promise<string[]> {
+let slow = false;
+
+async function listProcesses(): Promise<string[]> {
+  const names = await processNames();
+  if (names) return names;
+  slow = process.platform === "win32";
   return new Promise((resolve) => {
     const done = (out: string) => resolve(out.split(/\r?\n/).filter(Boolean));
     if (process.platform === "win32") {
@@ -210,6 +216,8 @@ export function attachGameDetection(owner: BrowserWindow) {
   let current: string | null = null;
   let timer: NodeJS.Timeout | undefined;
   let enabled = true;
+  let asked = false;
+  let running = false;
   // the web app turns this on when the user shares their Roblox experience
   let detailed = false;
   let detail: string | null = null;
@@ -244,6 +252,8 @@ export function attachGameDetection(owner: BrowserWindow) {
 
   async function scan() {
     const names = enabled ? await listProcesses() : [];
+    // switched off while the list was being read
+    if (!enabled) return;
     let found: string | null = null;
     for (const name of names) {
       const hit = GAMES[name.toLowerCase()];
@@ -260,24 +270,40 @@ export function attachGameDetection(owner: BrowserWindow) {
     await scanDetail();
   }
 
+  function stop() {
+    clearTimeout(timer);
+    timer = undefined;
+    running = false;
+  }
+
+  // the next look is planned after the last one ended, so they never pile up
+  async function loop() {
+    await scan();
+    if (!running) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void loop(), slow ? TASKLIST_INTERVAL : INTERVAL);
+  }
+
   function start() {
-    if (timer) return;
-    void scan();
-    timer = setInterval(() => void scan(), INTERVAL);
-    timer.unref();
+    if (running || !asked || !enabled) return;
+    running = true;
+    void loop();
   }
 
   const onToggle = (_e: Electron.IpcMainEvent, on: unknown) => {
     enabled = on !== false;
-    if (!enabled && current !== null) { current = null; send(); }
-    if (enabled) void scan();
+    if (enabled) return start();
+    // sharing is off: nothing to look for, so don't look at all
+    stop();
+    if (current !== null) { current = null; send(); }
+    void scanDetail();
   };
   const onDetail = (_e: Electron.IpcMainEvent, on: unknown) => {
     detailed = on === true;
     if (!detailed && detail !== null) { detail = null; sendDetail(); }
     void scanDetail();
   };
-  const onAsk = () => { start(); send(); sendDetail(); };
+  const onAsk = () => { asked = true; start(); send(); sendDetail(); };
   ipcMain.on("gangio:game-detail-enable", onDetail);
   ipcMain.on("gangio:game-enable", onToggle);
   ipcMain.on("gangio:game-ask", onAsk);
@@ -285,6 +311,6 @@ export function attachGameDetection(owner: BrowserWindow) {
     ipcMain.removeListener("gangio:game-enable", onToggle);
     ipcMain.removeListener("gangio:game-ask", onAsk);
     ipcMain.removeListener("gangio:game-detail-enable", onDetail);
-    if (timer) clearInterval(timer);
+    stop();
   });
 }
