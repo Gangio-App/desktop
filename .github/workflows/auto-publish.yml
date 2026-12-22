@@ -43,7 +43,15 @@ jobs:
           cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        shell: bash
+        # On Windows pnpm skips the Linux-only makers and, with them, packages the
+        # Windows installer also needs (glob, lodash). Asking for both keeps them.
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pnpm install --no-frozen-lockfile --os=win32 --os=linux
+          else
+            pnpm install --no-frozen-lockfile
+          fi
 
       - name: Package Apple Silicon app
         if: runner.os == 'macOS'
