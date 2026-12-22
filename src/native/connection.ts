@@ -198,7 +198,7 @@ async function diagnose(f: Failure, server?: ProbeResult): Promise<{ kind: Conne
     server ? Promise.resolve(server) : probeServer(),
   ]);
 
-  if (srv.ok && srv.status >= 500) return { kind: "server-error", status: srv.status };
+  if (srv.ok && srv.status && srv.status >= 500) return { kind: "server-error", status: srv.status };
   if (f.status) return { kind: "server-error", status: f.status };
   if (!srv.ok && TLS_ERROR.test(srv.error ?? "")) return { kind: "tls" };
   if (!internet) return { kind: "offline" };
@@ -207,7 +207,7 @@ async function diagnose(f: Failure, server?: ProbeResult): Promise<{ kind: Conne
 }
 
 function pushState() {
-  if (!alive() || !state || !isOfflinePage(win.webContents.getURL())) return;
+  if (!win || !alive() || !state || !isOfflinePage(win.webContents.getURL())) return;
   win.webContents.send("offline:state", state);
 }
 

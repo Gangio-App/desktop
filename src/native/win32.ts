@@ -26,7 +26,7 @@ function load(): Api | null {
   if (process.platform !== "win32" || process.arch === "ia32") return api;
   try {
     // copied next to the app by forge.config.ts, not bundled by Vite
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const koffi = require("koffi") as typeof Koffi;
     api = {
       systemInfo: koffi

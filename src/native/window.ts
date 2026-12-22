@@ -77,7 +77,7 @@ export function createMainWindow(options?: { show?: boolean }) {
     show: shouldShow,
     webPreferences: {
       // relative to `.vite/build`
-      preload: join(__dirname, "preload.js"),
+      preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: config.spellchecker,

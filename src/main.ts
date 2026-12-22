@@ -5,10 +5,8 @@ import { attachGameDetection } from "./native/games";
 import { attachHotkeys } from "./native/hotkeys";
 import { attachPushToTalk } from "./native/pushToTalk";
 import { attachVoiceOverlay } from "./native/voiceOverlay";
-import { join } from "node:path";
 
 import { BrowserWindow, app, shell } from "electron";
-import started from "electron-squirrel-startup";
 
 import { attachAnimationSaver } from "./native/animations";
 import { autoLaunch } from "./native/autoLaunch";
@@ -16,6 +14,7 @@ import "./native/badges";
 import "./native/shareWatch";
 import { config } from "./native/config";
 import { destroyDiscordRpc, initDiscordRpc } from "./native/discordRpc";
+import { handleSquirrelEvent } from "./native/squirrel";
 import { closeSplash, createSplashWindow } from "./native/splash";
 import { setupGraphics } from "./native/graphics";
 import { attachMemorySaver } from "./native/memory";
@@ -28,21 +27,12 @@ import {
   mainWindow,
 } from "./native/window";
 
-// Squirrel-specific logic
-// create/remove shortcuts on Windows when installing / uninstalling
-// we just need to close out of the app immediately
-if (started) {
-  app.quit();
-}
+// The installer starts the app to add or remove shortcuts: do that and quit
+const installing = handleSquirrelEvent();
 
-// Register gangio:// protocol
-if (process.defaultApp) {
-  if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient("gangio", process.execPath, [
-      join(__dirname, "..", "main.js"),
-    ]);
-  }
-} else {
+// Register gangio:// protocol. Installed builds only: a development build took
+// the links over from the installed Gangio and left them pointing at itself.
+if (app.isPackaged) {
   app.setAsDefaultProtocolClient("gangio");
 }
 
@@ -61,7 +51,7 @@ function attachFeatures() {
 }
 
 // ensure only one copy of the application can run
-const acquiredLock = app.requestSingleInstanceLock();
+const acquiredLock = !installing && app.requestSingleInstanceLock();
 
 if (acquiredLock) {
   // create and configure the app when electron is ready
@@ -109,7 +99,8 @@ if (acquiredLock) {
 
     // Setup UI/Tray
     initTray();
-    initDiscordRpc("Gangio");
+    // can wait until the window is up
+    setTimeout(() => void initDiscordRpc("Gangio"), 5_000);
     app.once("before-quit", destroyDiscordRpc);
 
     // Fix for notifications
@@ -186,6 +177,6 @@ if (acquiredLock) {
       console.error("[app] child process gone:", details.type, details.reason);
     }
   });
-} else {
+} else if (!installing) {
   app.quit();
 }

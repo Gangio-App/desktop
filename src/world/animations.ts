@@ -58,7 +58,15 @@ function stop() {
   timer = undefined;
 }
 
+/** let go of animations whose element left the page, or they keep it in memory */
+function prune() {
+  for (const animation of held.keys()) {
+    if (!(animation.effect as KeyframeEffect | null)?.target?.isConnected) held.delete(animation);
+  }
+}
+
 function sweep() {
+  prune();
   for (const animation of document.getAnimations()) take(animation);
   if (!inUse()) return stop();
   for (const [animation, spinner] of held) {

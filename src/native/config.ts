@@ -1,54 +1,8 @@
-import { type JSONSchema } from "json-schema-typed";
-
 import { ipcMain } from "electron";
 import Store from "electron-store";
 
 import { destroyDiscordRpc, initDiscordRpc } from "./discordRpc";
 import { mainWindow } from "./window";
-
-const schema = {
-  firstLaunch: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  customFrame: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  minimiseToTray: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  startMinimisedToTray: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  spellchecker: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  hardwareAcceleration: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  discordRpc: {
-    type: "boolean",
-  } as JSONSchema.Boolean,
-  windowState: {
-    type: "object",
-    properties: {
-      x: {
-        type: "number",
-      } as JSONSchema.Number,
-      y: {
-        type: "number",
-      } as JSONSchema.Number,
-      width: {
-        type: "number",
-      } as JSONSchema.Number,
-      height: {
-        type: "number",
-      } as JSONSchema.Number,
-      isMaximised: {
-        type: "boolean",
-      } as JSONSchema.Boolean,
-    },
-  } as JSONSchema.Object,
-};
 
 const DEFAULTS: DesktopConfig = {
   firstLaunch: true,
@@ -67,8 +21,9 @@ const DEFAULTS: DesktopConfig = {
   },
 };
 
-// electron-store typings do not work with this TS setup, so use a narrow shim
-const store = new Store({ schema, defaults: DEFAULTS }) as never as {
+// a damaged settings file (power cut, full disk) falls back to the defaults
+// instead of keeping the app from starting
+const store = new Store<DesktopConfig>({ defaults: DEFAULTS, clearInvalidConfig: true }) as {
   get<K extends keyof DesktopConfig>(key: K): DesktopConfig[K];
   set<K extends keyof DesktopConfig>(key: K, value: DesktopConfig[K]): void;
 };

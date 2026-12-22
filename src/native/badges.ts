@@ -1,4 +1,4 @@
-import dbus from "@homebridge/dbus-native";
+import type dbus from "@homebridge/dbus-native";
 
 import { NativeImage, app, ipcMain, nativeImage } from "electron";
 
@@ -43,6 +43,8 @@ export async function setBadgeCount(count: number) {
     case "linux":
       // Send D-Bus message for Linux launchers (libunity support)
       try {
+        // only Linux needs this library
+        const { default: dbus } = await import("@homebridge/dbus-native");
         // @ts-expect-error sessionBus exists at runtime but is missing from the typings
         if (!sessionBus) sessionBus = dbus.sessionBus();
         if (sessionBus) {
@@ -66,7 +68,7 @@ export async function setBadgeCount(count: number) {
             ],
           });
         }
-      } catch (e) {
+      } catch {
         // DBus might not be available or supported
       }
       break;

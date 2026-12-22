@@ -1,4 +1,4 @@
-import { Client } from "discord-rpc";
+import type { Client } from "discord-rpc";
 
 import { config } from "./config";
 import { GANGIO_ORIGIN } from "./domain";
@@ -26,6 +26,9 @@ export async function initDiscordRpc(name?: string) {
 
   await teardown();
 
+  // loaded on use: people who turned this off never pay for it
+  const { Client } = await import("discord-rpc");
+  if (!config.discordRpc || rpc) return;
   const client = new Client({ transport: "ipc" });
   rpc = client;
 
