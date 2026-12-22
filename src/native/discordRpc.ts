@@ -3,45 +3,82 @@ import { Client } from "discord-rpc";
 import { config } from "./config";
 import { GANGIO_ORIGIN } from "./domain";
 
-let rpc: Client | undefined;
-let retry: NodeJS.Timeout | undefined;
+const CLIENT_ID = "1489984407849799732";
 
-export function initDiscordRpc(name = "Gangio") {
-  if (!config.discordRpc || rpc || retry) return;
+// internal state
+let rpc: Client | undefined;
+let reconnectTimer: NodeJS.Timeout | undefined;
+let attempt = 0;
+let activityName = "Gangio";
+
+/**
+ * Connect to a running Discord client and show "Chatting on Gangio".
+ *
+ * Only one client exists at a time. If Discord is not running we retry with
+ * a growing delay (30s → 10 min) instead of opening a new connection every
+ * 10 seconds forever, which leaked a client object each time.
+ */
+export async function initDiscordRpc(name?: string) {
+  if (name) activityName = name;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  if (!config.discordRpc) return;
+
+  await teardown();
+
   const client = new Client({ transport: "ipc" });
   rpc = client;
 
-  // Failed logins and disconnect events may describe the same lost connection.
-  function reconnect() {
-    if (client !== rpc) return;
-    destroyDiscordRpc();
-    if (config.discordRpc) {
-      retry = setTimeout(() => {
-        retry = undefined;
-        initDiscordRpc(name);
-      }, 30_000);
-      retry.unref();
-    }
-  }
-
-  client.once("ready", () => {
-    void client.setActivity({
-      state: new URL(GANGIO_ORIGIN).host,
-      details: "Chatting with others",
-      largeImageKey: "qr",
-      largeImageText: `Join ${name}!`,
-      buttons: [{ label: `Join ${name}`, url: `${GANGIO_ORIGIN}/` }],
-    }).catch(reconnect);
+  client.on("ready", () => {
+    attempt = 0;
+    client
+      .setActivity({
+        state: new URL(GANGIO_ORIGIN).host,
+        details: "Chatting with others",
+        largeImageKey: "qr",
+        largeImageText: `Join ${activityName}!`,
+        buttons: [{ label: `Join ${activityName}`, url: `${GANGIO_ORIGIN}/` }],
+      })
+      .catch((): undefined => undefined);
   });
-  client.once("disconnected", reconnect);
-  void client.login({ clientId: "1489984407849799732" }).catch(reconnect);
+
+  client.on("disconnected", () => {
+    if (rpc === client) scheduleReconnect();
+  });
+
+  try {
+    await client.login({ clientId: CLIENT_ID });
+  } catch {
+    // Discord is not running (or not installed)
+    if (rpc === client) scheduleReconnect();
+  }
 }
 
-export function destroyDiscordRpc() {
-  clearTimeout(retry);
-  retry = undefined;
-  const client = rpc;
+function scheduleReconnect() {
+  if (!config.discordRpc || reconnectTimer) return;
+  const delay = Math.min(30_000 * 2 ** attempt, 10 * 60_000);
+  attempt += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    initDiscordRpc();
+  }, delay);
+}
+
+async function teardown() {
+  const old = rpc;
   rpc = undefined;
-  client?.removeAllListeners();
-  void client?.destroy().catch(() => {});
+  if (!old) return;
+  old.removeAllListeners();
+  try {
+    await old.destroy();
+  } catch {
+    // already closed
+  }
+}
+
+export async function destroyDiscordRpc() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  attempt = 0;
+  await teardown();
 }

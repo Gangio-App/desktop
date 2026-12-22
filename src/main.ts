@@ -1,3 +1,6 @@
+// keep first: sets the profile folder before anything reads it
+import "./native/profile";
+
 import { attachGameDetection } from "./native/games";
 import { attachHotkeys } from "./native/hotkeys";
 import { attachPushToTalk } from "./native/pushToTalk";
@@ -7,13 +10,23 @@ import { join } from "node:path";
 import { BrowserWindow, app, shell } from "electron";
 import started from "electron-squirrel-startup";
 
+import { attachAnimationSaver } from "./native/animations";
 import { autoLaunch } from "./native/autoLaunch";
+import "./native/badges";
+import "./native/shareWatch";
 import { config } from "./native/config";
 import { destroyDiscordRpc, initDiscordRpc } from "./native/discordRpc";
-import { closeSplash, createSplashWindow, sendSplashStatus } from "./native/splash";
+import { closeSplash, createSplashWindow } from "./native/splash";
+import { setupGraphics } from "./native/graphics";
+import { attachMemorySaver } from "./native/memory";
 import { initTray } from "./native/tray";
 import { initUpdater } from "./native/updater";
-import { BUILD_URL, createMainWindow, mainWindow } from "./native/window";
+import {
+  BUILD_URL,
+  bringToFront,
+  createMainWindow,
+  mainWindow,
+} from "./native/window";
 
 // Squirrel-specific logic
 // create/remove shortcuts on Windows when installing / uninstalling
@@ -33,12 +46,18 @@ if (process.defaultApp) {
   app.setAsDefaultProtocolClient("gangio");
 }
 
-// disable hw-accel if so requested
-if (!config.hardwareAcceleration) {
-  app.disableHardwareAcceleration();
-} else {
-  // Optimize for high-performance voice and video (safe flags only)
-  app.commandLine.appendSwitch('enable-features', 'WebRtcHideLocalIpsWithMdns');
+// software drawing when asked for, or when the graphics driver keeps crashing
+setupGraphics();
+app.commandLine.appendSwitch("enable-features", "WebRtcHideLocalIpsWithMdns");
+
+/** Everything that belongs to the main window */
+function attachFeatures() {
+  attachVoiceOverlay(mainWindow, BUILD_URL.origin);
+  attachGameDetection(mainWindow);
+  attachPushToTalk(mainWindow);
+  attachHotkeys(mainWindow);
+  attachMemorySaver(mainWindow);
+  attachAnimationSaver(mainWindow);
 }
 
 // ensure only one copy of the application can run
@@ -53,10 +72,7 @@ if (acquiredLock) {
     // Branded splash only while Gangio loads. Updates never block startup.
     const splash = startHidden ? undefined : createSplashWindow();
     createMainWindow({ show: false });
-    attachVoiceOverlay(mainWindow, BUILD_URL.origin);
-    attachGameDetection(mainWindow);
-    attachPushToTalk(mainWindow);
-    attachHotkeys(mainWindow);
+    attachFeatures();
 
     let revealed = false;
     const reveal = () => {
@@ -71,43 +87,21 @@ if (acquiredLock) {
       closeSplash(splash);
     };
 
-    // Show the app as soon as it has loaded (or after 15s no matter what)
+    // Show the app as soon as it has loaded (or after 15s no matter what).
+    // If Gangio can't be reached the window loads the connection screen
+    // (see native/connection.ts), which counts as loaded too: no splash
+    // stuck on screen and no blank window.
     const safety = setTimeout(reveal, 15_000);
-    mainWindow.webContents.once("did-finish-load", () => setTimeout(reveal, 150));
-
-    // Can't reach Gangio yet: keep the splash up and retry with a countdown
-    let retryTimer: NodeJS.Timeout | undefined;
-    mainWindow.webContents.on(
-      "did-fail-load",
-      (_event, code, _desc, _url, isMainFrame) => {
-        if (!isMainFrame || code === -3 || revealed) return;
-        clearTimeout(safety);
-        clearInterval(retryTimer);
-        let seconds = 5;
-        const tick = () =>
-          sendSplashStatus(splash, {
-            phase: "offline",
-            message: `Can't reach Gangio. Retrying in ${seconds}s…`,
-            retryIn: seconds,
-          });
-        tick();
-        retryTimer = setInterval(() => {
-          seconds -= 1;
-          if (seconds > 0) return tick();
-          clearInterval(retryTimer);
-          sendSplashStatus(splash, { phase: "starting", message: "Connecting…" });
-          mainWindow.loadURL(BUILD_URL.toString());
-          mainWindow.webContents.once("did-finish-load", () => setTimeout(reveal, 150));
-        }, 1000);
-      },
-    );
+    const onLoaded = () => setTimeout(reveal, 150);
+    mainWindow.webContents.once("did-finish-load", onLoaded);
 
     // Background updates: download silently, apply on next launch
     initUpdater();
 
     // enable auto start on Windows and MacOS
     if (config.firstLaunch) {
-      if (process.platform === "win32" || process.platform === "darwin") {
+      // a development build would add the bare electron.exe to startup
+      if (app.isPackaged && (process.platform === "win32" || process.platform === "darwin")) {
         autoLaunch.enable();
       }
       config.firstLaunch = false;
@@ -124,11 +118,7 @@ if (acquiredLock) {
   });
 
   // focus the window if we try to launch again
-  app.on("second-instance", () => {
-    mainWindow.show();
-    mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on("second-instance", () => bringToFront());
 
   // macOS specific behaviour to keep app active in dock:
   // (irrespective of the minimise-to-tray option)
@@ -142,10 +132,7 @@ if (acquiredLock) {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createMainWindow();
-      attachVoiceOverlay(mainWindow, BUILD_URL.origin);
-      attachGameDetection(mainWindow);
-      attachPushToTalk(mainWindow);
-      attachHotkeys(mainWindow);
+      attachFeatures();
     } else {
       mainWindow.show();
       mainWindow.focus();
@@ -156,8 +143,18 @@ if (acquiredLock) {
   app.on("web-contents-created", (_, contents) => {
     // prevent navigation out of build URL origin
     contents.on("will-navigate", (event, navigationUrl) => {
-      if (new URL(navigationUrl).origin !== BUILD_URL.origin) {
+      let url: URL;
+      try {
+        url = new URL(navigationUrl);
+      } catch {
         event.preventDefault();
+        return;
+      }
+      if (url.origin === BUILD_URL.origin) return;
+      event.preventDefault();
+      // open other websites in the browser instead of silently ignoring them
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        shell.openExternal(url.toString());
       }
     });
 
@@ -178,12 +175,15 @@ if (acquiredLock) {
   });
 
   // Handle deep links on macOS
-  app.on("open-url", (event, url) => {
+  app.on("open-url", (event) => {
     event.preventDefault();
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.restore();
-      mainWindow.focus();
+    bringToFront();
+  });
+
+  // log helper process crashes (GPU, network...) so they show up in reports
+  app.on("child-process-gone", (_event, details) => {
+    if (details.reason !== "clean-exit") {
+      console.error("[app] child process gone:", details.type, details.reason);
     }
   });
 } else {
