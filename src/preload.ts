@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld("gangioGames", {
     ipcRenderer.on("gangio:game", listener);
     return () => ipcRenderer.removeListener("gangio:game", listener);
   },
+  // the Roblox experience being played, only looked up while enabled
+  enableDetail: (on:boolean) => ipcRenderer.send("gangio:game-detail-enable", on),
+  onDetail: (cb:(detail:string|null)=>void) => {
+    const listener = (_e:unknown, detail:unknown) => cb(typeof detail === "string" ? detail : null);
+    ipcRenderer.on("gangio:game-detail", listener);
+    return () => ipcRenderer.removeListener("gangio:game-detail", listener);
+  },
 });
 
 contextBridge.exposeInMainWorld("gangioHotkeys", {

@@ -3,10 +3,13 @@ import { execFile } from "node:child_process";
 import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 
+import { RobloxWatcher } from "./roblox";
+
 /**
  * Running-game detection for activity status. Looks at the process list every
  * few seconds and matches executable names against a list of well known games.
- * Only the matched game's display name ever leaves this file.
+ * Only the matched game's display name ever leaves this file, and for Roblox the
+ * name of the experience when the user shares it.
  */
 const GAMES: Record<string, string> = {
   "valorant-win64-shipping.exe": "VALORANT",
@@ -207,6 +210,33 @@ export function attachGameDetection(owner: BrowserWindow) {
   let current: string | null = null;
   let timer: NodeJS.Timeout | undefined;
   let enabled = true;
+  // the web app turns this on when the user shares their Roblox experience
+  let detailed = false;
+  let detail: string | null = null;
+  let checking = false;
+  const roblox = new RobloxWatcher();
+
+  const sendDetail = () => {
+    if (!owner.isDestroyed()) owner.webContents.send("gangio:game-detail", detail);
+  };
+
+  async function scanDetail() {
+    if (process.platform !== "win32" || checking) return;
+    checking = true;
+    try {
+      let next: string | null = null;
+      if (enabled && detailed && current === "Roblox") next = await roblox.current();
+      else roblox.reset();
+      // the switch or the game may have changed while the name was looked up
+      if (!enabled || !detailed || current !== "Roblox") next = null;
+      if (next !== detail) {
+        detail = next;
+        sendDetail();
+      }
+    } finally {
+      checking = false;
+    }
+  }
 
   const send = () => {
     if (!owner.isDestroyed()) owner.webContents.send("gangio:game", current);
@@ -227,6 +257,7 @@ export function attachGameDetection(owner: BrowserWindow) {
       current = found;
       send();
     }
+    await scanDetail();
   }
 
   function start() {
@@ -241,12 +272,19 @@ export function attachGameDetection(owner: BrowserWindow) {
     if (!enabled && current !== null) { current = null; send(); }
     if (enabled) void scan();
   };
-  const onAsk = () => { start(); send(); };
+  const onDetail = (_e: Electron.IpcMainEvent, on: unknown) => {
+    detailed = on === true;
+    if (!detailed && detail !== null) { detail = null; sendDetail(); }
+    void scanDetail();
+  };
+  const onAsk = () => { start(); send(); sendDetail(); };
+  ipcMain.on("gangio:game-detail-enable", onDetail);
   ipcMain.on("gangio:game-enable", onToggle);
   ipcMain.on("gangio:game-ask", onAsk);
   owner.once("closed", () => {
     ipcMain.removeListener("gangio:game-enable", onToggle);
     ipcMain.removeListener("gangio:game-ask", onAsk);
+    ipcMain.removeListener("gangio:game-detail-enable", onDetail);
     if (timer) clearInterval(timer);
   });
 }
