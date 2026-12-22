@@ -3,6 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 
+import { keyCodes } from "./keys";
 import { canReadKeys, isKeyDown } from "./win32";
 
 /**
@@ -12,25 +13,6 @@ import { canReadKeys, isKeyDown } from "./win32";
  * A PowerShell helper does the same where the native call is unavailable.
  */
 const POLL_MS = 15;
-const VK: Record<string, number> = {
-  Space: 0x20, Tab: 0x09, CapsLock: 0x14, Enter: 0x0d, Backspace: 0x08,
-  Shift: 0x10, Control: 0x11, Alt: 0x12, Mod: 0x11,
-  ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28,
-  Insert: 0x2d, Delete: 0x2e, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
-  "`": 0xc0, "-": 0xbd, "=": 0xbb, ",": 0xbc, ".": 0xbe, "/": 0xbf, ";": 0xba,
-  "'": 0xde, "[": 0xdb, "]": 0xdd, "\\": 0xdc,
-};
-
-function vkFor(token: string): number | undefined {
-  if (token in VK) return VK[token];
-  if (/^[A-Z]$/.test(token)) return token.charCodeAt(0);
-  if (/^[0-9]$/.test(token)) return token.charCodeAt(0);
-  const f = token.match(/^F(\d{1,2})$/);
-  if (f && +f[1] >= 1 && +f[1] <= 24) return 0x70 + +f[1] - 1;
-  const n = token.match(/^Numpad(\d)$/);
-  if (n) return 0x60 + +n[1];
-  return undefined;
-}
 
 const script = (vk: number) => `
 Add-Type -Namespace G -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'
@@ -64,13 +46,13 @@ export function attachPushToTalk(owner: BrowserWindow) {
   function start(token: string) {
     stop();
     if (process.platform !== "win32") return;
-    const vk = vkFor(token);
-    if (!vk) return;
+    const codes = keyCodes(token);
+    if (!codes.length) return;
     if (canReadKeys()) {
-      poll = setInterval(() => send(isKeyDown(vk)), POLL_MS);
+      poll = setInterval(() => send(codes.some(isKeyDown)), POLL_MS);
       return;
     }
-    const encoded = Buffer.from(script(vk), "utf16le").toString("base64");
+    const encoded = Buffer.from(script(codes[0]), "utf16le").toString("base64");
     const proc = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"],

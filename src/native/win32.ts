@@ -14,6 +14,7 @@ type NativeCall = Koffi.KoffiFunc<(...args: unknown[]) => number>;
 type Api = {
   systemInfo: NativeCall;
   keyState: NativeCall;
+  charKey: NativeCall;
   address: (buffer: Buffer) => bigint;
 };
 
@@ -28,11 +29,13 @@ function load(): Api | null {
     // copied next to the app by forge.config.ts, not bundled by Vite
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const koffi = require("koffi") as typeof Koffi;
+    const user32 = koffi.load("user32.dll");
     api = {
       systemInfo: koffi
         .load("ntdll.dll")
         .func("int32_t __stdcall NtQuerySystemInformation(int type, uint8_t *buffer, uint32_t size, _Out_ uint32_t *needed)"),
-      keyState: koffi.load("user32.dll").func("int16_t __stdcall GetAsyncKeyState(int key)"),
+      keyState: user32.func("int16_t __stdcall GetAsyncKeyState(int key)"),
+      charKey: user32.func("int16_t __stdcall VkKeyScanW(uint16_t character)"),
       address: (buffer) => koffi.address(buffer),
     };
   } catch (err) {
@@ -94,4 +97,12 @@ export const canReadKeys = () => load() !== null;
 export function isKeyDown(vk: number): boolean {
   const win = load();
   return win ? (win.keyState(vk) & 0x8000) !== 0 : false;
+}
+
+/** The key (virtual key code) that types a character on the current keyboard layout */
+export function charKey(character: string): number | undefined {
+  const code = character.toLowerCase().charCodeAt(0);
+  const found = load()?.charKey(code) ?? -1;
+  // the low byte is the key, the high byte the modifiers it takes
+  return found === -1 ? undefined : found & 0xff;
 }
