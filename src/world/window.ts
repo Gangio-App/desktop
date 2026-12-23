@@ -83,6 +83,19 @@ contextBridge.exposeInMainWorld("native", {
   onUpdateReady: (callback: () => void) =>
     ipcRenderer.on("update-ready", () => callback()),
 
+  /** Updates of the desktop app, see native/updater.ts */
+  updates: {
+    get: () => ipcRenderer.invoke("update-state"),
+    check: () => ipcRenderer.send("update-check"),
+    onChange: (callback: (update: unknown) => void) => {
+      const listener = (_: unknown, update: unknown) => callback(update);
+      ipcRenderer.on("update-state", listener);
+      return () => {
+        ipcRenderer.off("update-state", listener);
+      };
+    },
+  },
+
   setBadgeCount: (count: number) => ipcRenderer.send("setBadgeCount", count),
 });
 

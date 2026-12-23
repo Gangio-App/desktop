@@ -23,7 +23,7 @@ import {
 } from "./connection";
 import { GANGIO_ORIGIN } from "./domain";
 import { updateTrayMenu } from "./tray";
-import { restartToUpdate } from "./updater";
+import { checkForUpdates, getUpdateState, restartToUpdate } from "./updater";
 
 // global reference to main window
 export let mainWindow: BrowserWindow;
@@ -43,7 +43,7 @@ export const BUILD_URL = new URL(
 let shouldQuit = false;
 
 /** dark surface of the web app (and of the connection screen) */
-export const THEME_BACKGROUND = "#1e1f22";
+export const THEME_BACKGROUND = "#292c35";
 
 // load the window icon
 const windowIcon = nativeImage.createFromDataURL(windowIconAsset);
@@ -310,6 +310,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.on("restart-to-update", () => restartToUpdate());
+  ipcMain.handle("update-state", () => getUpdateState());
+  ipcMain.on("update-check", () => checkForUpdates());
 
   // handle desktop capture sources
   ipcMain.handle(
@@ -351,6 +353,11 @@ export function bringToFront() {
   if (!mainWindow.isVisible()) mainWindow.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
+}
+
+/** The next close really closes the window, even with "close to tray" on */
+export function allowQuit() {
+  shouldQuit = true;
 }
 
 /**
