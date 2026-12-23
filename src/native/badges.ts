@@ -2,16 +2,23 @@ import type dbus from "@homebridge/dbus-native";
 
 import { NativeImage, app, ipcMain, nativeImage } from "electron";
 
+import { showTrayUnread } from "./tray";
 import { mainWindow } from "./window";
 
 // internal state
 const nativeIcons: Record<number, NativeImage> = {};
+let current = 0;
 let sessionBus: dbus.MessageBus | null;
 
 export async function setBadgeCount(count: number) {
   if (typeof count !== "number" || !Number.isFinite(count)) return;
   count = Math.max(-1, Math.floor(count));
   if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  // the page only sends changes; a repeat has nothing to redraw
+  if (count === current) return;
+  current = count;
+  showTrayUnread(count);
 
   // Use Electron's built-in badge API where supported (macOS, some Linux)
   // app.setBadgeCount works on macOS only since Electron 44
@@ -33,6 +40,8 @@ export async function setBadgeCount(count: number) {
             ),
           );
         }
+        // a newer number may have come in while the picture was loading
+        if (count !== current || mainWindow.isDestroyed()) return;
         mainWindow.setOverlayIcon(
           nativeIcons[badgeId],
           count === -1 ? `Unread Messages` : `${count} Notifications`,
