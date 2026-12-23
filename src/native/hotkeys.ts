@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 import { globalShortcut, ipcMain } from "electron";
 
 import { keyCodes, splitCombo } from "./keys";
-import { canReadKeys, isKeyDown } from "./win32";
+import { canReadKeys, isKeyDown, wasKeyDown } from "./win32";
 
 /**
  * Global keyboard shortcuts for mute and deafen, so they keep working while a
@@ -40,15 +40,34 @@ function accelerator(combo: string): string | undefined {
 
 const MODIFIERS = { Mod: 0x11, Alt: 0x12, Shift: 0x10 };
 
-/** Tells whether exactly this combo is held, or undefined when its key is unknown */
-function reader(combo: string): (() => boolean) | undefined {
+type Watched = { id: string; codes: number[]; mods: number[]; down: boolean };
+
+/** What to look for on the keyboard, or undefined when the key is unknown */
+function watch(id: string, combo: string): Watched | undefined {
   const { mods, key } = splitCombo(combo);
   const codes = keyCodes(key);
   if (!codes.length) return undefined;
-  const wanted = Object.entries(MODIFIERS)
-    .filter(([, code]) => !codes.includes(code))
-    .map(([name, code]) => ({ code, held: mods.includes(name) }));
-  return () => codes.some(isKeyDown) && wanted.every((m) => isKeyDown(m.code) === m.held);
+  const wanted = Object.entries(MODIFIERS).filter(([name, code]) => mods.includes(name) && !codes.includes(code));
+  return { id, codes, mods: wanted.map(([, code]) => code), down: false };
+}
+
+/**
+ * The shortcuts held right now. Other modifiers may be down as well: in a game
+ * you hold Shift to run or Ctrl to crouch while you mute. When two shortcuts
+ * share a key, the one with more of its modifiers held wins.
+ */
+function heldNow(all: Watched[]): Set<string> {
+  const seen = new Map<number, boolean>();
+  const pressed = (code: number) => {
+    let down = seen.get(code);
+    if (down === undefined) seen.set(code, (down = wasKeyDown(code)));
+    return down;
+  };
+  // every key is looked at, so an old tap can't count later
+  const on = all.filter((w) => w.codes.map(pressed).some(Boolean) && w.mods.every(isKeyDown));
+  const beaten = (w: Watched) =>
+    on.some((o) => o.mods.length > w.mods.length && o.codes.some((code) => w.codes.includes(code)));
+  return new Set(on.filter((w) => !beaten(w)).map((w) => w.id));
 }
 
 export function attachHotkeys(owner: BrowserWindow) {
@@ -63,6 +82,7 @@ export function attachHotkeys(owner: BrowserWindow) {
     clearInterval(poll);
     poll = undefined;
     fired.clear();
+    if (!owner.isDestroyed()) owner.webContents.setBackgroundThrottling(true);
   };
 
   // both ways in can notice the same press: it counts once
@@ -90,19 +110,24 @@ export function attachHotkeys(owner: BrowserWindow) {
     clear();
     const done: string[] = [];
     if (!bindings || typeof bindings !== "object") return done;
-    const watched: { id: string; held: () => boolean; down: boolean }[] = [];
+    const watched: Watched[] = [];
     for (const [id, combo] of Object.entries(bindings as Record<string, unknown>)) {
       if (!ACTIONS.has(id) || typeof combo !== "string" || !combo || combo.length > 40) continue;
       const system = register(id, combo);
-      const held = canReadKeys() ? reader(combo) : undefined;
-      // keys already held while binding (you just set this shortcut) don't count as a press
-      if (held) watched.push({ id, held, down: held() });
-      if (system || held) done.push(id);
+      const keys = canReadKeys() ? watch(id, combo) : undefined;
+      if (keys) watched.push(keys);
+      if (system || keys) done.push(id);
     }
+    // behind a full-screen game the page would get the lowest priority, and mute seconds late
+    if (done.length) owner.webContents.setBackgroundThrottling(false);
     if (watched.length) {
+      // keys already held while binding (you just set this shortcut) don't count as a press
+      const before = heldNow(watched);
+      for (const w of watched) w.down = before.has(w.id);
       poll = setInterval(() => {
+        const held = heldNow(watched);
         for (const w of watched) {
-          const down = w.held();
+          const down = held.has(w.id);
           if (down === w.down) continue;
           w.down = down;
           if (down) press(w.id);

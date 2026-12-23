@@ -99,6 +99,16 @@ export function isKeyDown(vk: number): boolean {
   return win ? (win.keyState(vk) & 0x8000) !== 0 : false;
 }
 
+/**
+ * Like isKeyDown, but also true for a tap that began and ended since the last
+ * look, which happens when a game keeps the computer busy. Windows tells each
+ * tap only once, so look at a key once per round.
+ */
+export function wasKeyDown(vk: number): boolean {
+  const win = load();
+  return win ? (win.keyState(vk) & 0x8001) !== 0 : false;
+}
+
 /** The key (virtual key code) that types a character on the current keyboard layout */
 export function charKey(character: string): number | undefined {
   const code = character.toLowerCase().charCodeAt(0);
