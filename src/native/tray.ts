@@ -1,8 +1,9 @@
 import { Menu, Tray, app, nativeImage } from "electron";
 
-import menuIconAsset from "../../assets/desktop/hicolor/16x16.png?asset";
-import menuIcon2xAsset from "../../assets/desktop/hicolor/32x32.png?asset";
 import trayIconAsset from "../../assets/desktop/hicolor/64x64.png?asset";
+import menuAsset from "../../assets/desktop/menu.png?asset";
+import menu15xAsset from "../../assets/desktop/menu@1.5x.png?asset";
+import menu2xAsset from "../../assets/desktop/menu@2x.png?asset";
 import trayUnreadAsset from "../../assets/desktop/tray-unread.png?asset";
 import { version } from "../../package.json";
 
@@ -27,11 +28,25 @@ function createTrayIcon(asset: string) {
   return process.platform === "darwin" ? image.resize({ width: 18, height: 18 }) : image;
 }
 
-/** Our G next to the name in the menu, sharp on high resolution screens too */
-function createMenuIcon() {
-  const image = nativeImage.createFromDataURL(menuIconAsset);
-  image.addRepresentation({ scaleFactor: 2, dataURL: menuIcon2xAsset });
-  return image;
+/** The pictures in menu.png, side by side */
+const MENU_ICONS = ["g", "message", "check", "download", "restart", "hide", "show", "quit"] as const;
+const menuIcons = new Map<string, Electron.NativeImage>();
+
+/** A grey icon for the menu, sharp on high resolution screens too */
+function menuIcon(name: (typeof MENU_ICONS)[number]) {
+  let icon = menuIcons.get(name);
+  if (!icon) {
+    icon = nativeImage.createEmpty();
+    for (const [asset, scaleFactor] of [[menuAsset, 1], [menu15xAsset, 1.5], [menu2xAsset, 2]] as const) {
+      const size = 16 * scaleFactor;
+      const picture = nativeImage
+        .createFromDataURL(asset)
+        .crop({ x: MENU_ICONS.indexOf(name) * size, y: 0, width: size, height: size });
+      icon.addRepresentation({ scaleFactor, dataURL: picture.toDataURL() });
+    }
+    menuIcons.set(name, icon);
+  }
+  return icon;
 }
 
 function texts() {
@@ -94,28 +109,28 @@ export function updateTrayMenu() {
   const t = texts();
 
   const menuItems: Electron.MenuItemConstructorOptions[] = [
-    { label: `Gangio ${version}`, icon: createMenuIcon(), click: bringToFront },
+    { label: `Gangio ${version}`, icon: menuIcon("g"), click: bringToFront },
   ];
-  if (unread) menuItems.push({ label: t.messages(unread), click: bringToFront });
+  if (unread) menuItems.push({ label: t.messages(unread), icon: menuIcon("message"), click: bringToFront });
   menuItems.push({ type: "separator" });
 
   const update = getUpdateState();
   if (update.status === "checking") {
-    menuItems.push({ label: t.checking, enabled: false }, { type: "separator" });
+    menuItems.push({ label: t.checking, icon: menuIcon("check"), enabled: false }, { type: "separator" });
   } else if (update.status === "downloading") {
-    menuItems.push({ label: t.downloading, enabled: false }, { type: "separator" });
+    menuItems.push({ label: t.downloading, icon: menuIcon("download"), enabled: false }, { type: "separator" });
   } else if (update.status === "ready") {
-    menuItems.push({ label: t.restart(update.version), click: restartToUpdate }, { type: "separator" });
+    menuItems.push({ label: t.restart(update.version), icon: menuIcon("restart"), click: restartToUpdate }, { type: "separator" });
   } else if (canUpdate()) {
-    menuItems.push({ label: t.check, click: checkForUpdates }, { type: "separator" });
+    menuItems.push({ label: t.check, icon: menuIcon("check"), click: checkForUpdates }, { type: "separator" });
   }
 
   const visible = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible();
   menuItems.push(
     visible
-      ? { label: t.hide, click: () => mainWindow.hide() }
-      : { label: t.show, click: bringToFront },
-    { label: t.quit, click: quitApp },
+      ? { label: t.hide, icon: menuIcon("hide"), click: () => mainWindow.hide() }
+      : { label: t.show, icon: menuIcon("show"), click: bringToFront },
+    { label: t.quit, icon: menuIcon("quit"), click: quitApp },
   );
 
   tray.setContextMenu(Menu.buildFromTemplate(menuItems));
