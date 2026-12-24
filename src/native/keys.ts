@@ -7,6 +7,8 @@ const VK: Record<string, number> = {
   ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28,
   Insert: 0x2d, Delete: 0x2e, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
   Pause: 0x13, ScrollLock: 0x91, NumLock: 0x90, PrintScreen: 0x2c, ContextMenu: 0x5d,
+  // left, right, middle, then the two side buttons
+  Mouse1: 0x01, Mouse2: 0x02, Mouse3: 0x04, Mouse4: 0x05, Mouse5: 0x06,
 };
 
 // where these sit on a US keyboard, for when the layout can't be asked

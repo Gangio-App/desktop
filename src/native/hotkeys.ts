@@ -28,7 +28,8 @@ const KEY_NAMES: Record<string, string> = {
 /** "Mod+Shift+M" -> "CommandOrControl+Shift+M", or undefined when it can't be a system shortcut */
 function accelerator(combo: string): string | undefined {
   const { mods: names, key } = splitCombo(combo);
-  if (!key) return undefined;
+  // Windows has no system shortcuts for mouse buttons, reading them works
+  if (!key || /^Mouse\d/.test(key)) return undefined;
   const mods = names.map((p) => (p === "Mod" ? "CommandOrControl" : p));
   // a system shortcut takes the key away from every other app: never a lone key or Shift
   if (!mods.some((m) => m === "CommandOrControl" || m === "Ctrl" || m === "Alt")) {
