@@ -1,7 +1,7 @@
 {
   "name": "gangio-desktop",
   "productName": "Gangio",
-  "version": "1.7.10",
+  "version": "1.4.0",
   "main": ".vite/build/main.cjs",
   "repository": "Gangio-App/desktop",
   "scripts": {
