@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld("native", {
   getDesktopSources: (options: unknown) =>
     ipcRenderer.invoke("get-desktop-sources", options),
 
+  prepareDisplayMedia: (sourceId: string, includeAudio: boolean) =>
+    ipcRenderer.invoke("prepare-display-media", sourceId, includeAudio),
+
   /**
    * Watch for windows worth sharing (call on joining voice, `false` on
    * leaving). Resolves to whether watching is on: false when turned off or

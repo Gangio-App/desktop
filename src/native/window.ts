@@ -11,6 +11,7 @@ import {
   ipcMain,
   nativeImage,
   powerMonitor,
+  session,
 } from "electron";
 
 import windowIconAsset from "../../assets/desktop/hicolor/128x128.png?asset";
@@ -314,6 +315,38 @@ function registerIpcHandlers() {
   ipcMain.on("update-check", () => checkForUpdates());
 
   // handle desktop capture sources
+  let pendingDisplaySource: { sourceId: string; includeAudio: boolean } | null = null;
+  ipcMain.handle(
+    "prepare-display-media",
+    (_e, sourceId: unknown, includeAudio: unknown) => {
+      pendingDisplaySource =
+        typeof sourceId === "string"
+          ? { sourceId, includeAudio: includeAudio === true }
+          : null;
+    },
+  );
+  void app.whenReady().then(() => {
+    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+      const pending = pendingDisplaySource;
+      pendingDisplaySource = null;
+      if (!pending) return callback({});
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ["window", "screen"],
+          thumbnailSize: { width: 1, height: 1 },
+        });
+        const source = sources.find((s) => s.id === pending.sourceId);
+        if (!source) return callback({});
+        callback({
+          video: source,
+          audio: pending.includeAudio ? "loopback" : undefined,
+        });
+      } catch {
+        callback({});
+      }
+    });
+  });
+
   ipcMain.handle(
     "get-desktop-sources",
     async (
