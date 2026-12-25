@@ -111,16 +111,25 @@ export class RobloxWatcher {
     this.#since = 0;
   }
 
+  /** Whether the user is currently inside a Roblox experience (not menu/background) */
+  async inGame(startedAt?: number): Promise<boolean> {
+    return (await this.activeSession(startedAt)) !== null;
+  }
+
   /** Name of the experience being played, or null in the Roblox menu */
-  async current(): Promise<string | null> {
+  async current(startedAt?: number): Promise<string | null> {
+    const at = await this.activeSession(startedAt);
+    return at ? nameOf(at) : null;
+  }
+
+  /** Active experience IDs from the Roblox log, or null when not in a game */
+  async activeSession(startedAt?: number): Promise<Joined> {
     this.#since ||= Date.now();
-    let at: Joined;
     try {
-      at = await this.#playing();
+      return await this.#playing(startedAt);
     } catch {
       return null; // no log folder, or a file was rotated away
     }
-    return at ? nameOf(at) : null;
   }
 
   /**
@@ -128,14 +137,15 @@ export class RobloxWatcher {
    * log, that either takes over or hands the join to the one already open. So
    * every live log is followed and the latest join wins.
    */
-  async #playing(): Promise<Joined> {
+  async #playing(startedAt?: number): Promise<Joined> {
+    const cutoff = startedAt && startedAt > 0 ? startedAt - 5_000 : this.#since - 60_000;
     const found: { path: string; changed: number; created: number }[] = [];
     for (const name of await readdir(this.folder)) {
       if (!name.includes("Player") || !name.endsWith(".log")) continue;
       const path = join(this.folder, name);
       const { mtimeMs, birthtimeMs } = await stat(path);
       // a log that stopped before Roblox started belongs to an earlier session
-      if (!this.#logs.has(path) && mtimeMs < this.#since - 60_000) continue;
+      if (!this.#logs.has(path) && mtimeMs < cutoff) continue;
       found.push({ path, changed: mtimeMs, created: birthtimeMs });
     }
     const newest = Math.max(...found.map((f) => f.created));

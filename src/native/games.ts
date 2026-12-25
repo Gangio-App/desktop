@@ -4,7 +4,7 @@ import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 
 import { RobloxWatcher } from "./roblox";
-import { processNames } from "./win32";
+import { processList, visibleWindowPids, type ProcessInfo } from "./win32";
 
 /**
  * Running-game detection for activity status. Looks at the process list every
@@ -194,12 +194,18 @@ const TASKLIST_INTERVAL = 60_000;
 
 let slow = false;
 
-async function listProcesses(): Promise<string[]> {
-  const names = await processNames();
-  if (names) return names;
+async function listProcesses(): Promise<ProcessInfo[]> {
+  const list = await processList();
+  if (list) return list;
   slow = process.platform === "win32";
   return new Promise((resolve) => {
-    const done = (out: string) => resolve(out.split(/\r?\n/).filter(Boolean));
+    const done = (out: string) =>
+      resolve(
+        out
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((name) => ({ name, pid: 0, createdAt: 0 })),
+      );
     if (process.platform === "win32") {
       execFile("tasklist", ["/FO", "CSV", "/NH"], { windowsHide: true, timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, out) =>
         done(err ? "" : out.split(/\r?\n/).map((l) => l.match(/^"([^"]+)"/)?.[1] ?? "").join("\n")),
@@ -222,6 +228,7 @@ export function attachGameDetection(owner: BrowserWindow) {
   let detailed = false;
   let detail: string | null = null;
   let checking = false;
+  let robloxStartedAt = 0;
   const roblox = new RobloxWatcher();
 
   const sendDetail = () => {
@@ -233,8 +240,8 @@ export function attachGameDetection(owner: BrowserWindow) {
     checking = true;
     try {
       let next: string | null = null;
-      if (enabled && detailed && current === "Roblox") next = await roblox.current();
-      else roblox.reset();
+      if (enabled && detailed && current === "Roblox") next = await roblox.current(robloxStartedAt);
+      else if (current !== "Roblox") roblox.reset();
       // the switch or the game may have changed while the name was looked up
       if (!enabled || !detailed || current !== "Roblox") next = null;
       if (next !== detail) {
@@ -250,18 +257,41 @@ export function attachGameDetection(owner: BrowserWindow) {
     if (!owner.isDestroyed()) owner.webContents.send("gangio:game", current);
   };
 
+  async function isRobloxActive(procs: ProcessInfo[]): Promise<boolean> {
+    const robloxProcs = procs.filter((p) => p.name.toLowerCase() === "robloxplayerbeta.exe");
+    if (!robloxProcs.length) {
+      robloxStartedAt = 0;
+      roblox.reset();
+      return false;
+    }
+    // Background/zombie RobloxPlayerBeta.exe with no visible window is not an active game
+    const visPids = process.platform === "win32" ? visibleWindowPids() : undefined;
+    const activeProcs = visPids ? robloxProcs.filter((p) => p.pid > 0 && visPids.has(p.pid)) : robloxProcs;
+    if (!activeProcs.length) {
+      robloxStartedAt = 0;
+      roblox.reset();
+      return false;
+    }
+    robloxStartedAt = Math.min(...activeProcs.map((p) => p.createdAt).filter((t) => t > 0)) || 0;
+    // Only report Roblox when actually inside an experience, not in the Home menu or idle
+    return roblox.inGame(robloxStartedAt);
+  }
+
   async function scan() {
-    const names = enabled ? await listProcesses() : [];
+    const procs = enabled ? await listProcesses() : [];
     // switched off while the list was being read
     if (!enabled) return;
+    const hasRoblox = procs.some((p) => p.name.toLowerCase() === "robloxplayerbeta.exe");
+    const robloxPlaying = hasRoblox ? await isRobloxActive(procs) : (robloxStartedAt = 0, roblox.reset(), false);
+    if (!enabled) return;
     let found: string | null = null;
-    for (const name of names) {
-      const hit = GAMES[name.toLowerCase()];
-      if (hit) {
-        // keep the game we already reported while it is still running
-        if (hit === current) { found = hit; break; }
-        found ??= hit;
-      }
+    for (const proc of procs) {
+      const hit = GAMES[proc.name.toLowerCase()];
+      if (!hit) continue;
+      if (hit === "Roblox" && !robloxPlaying) continue;
+      // keep the game we already reported while it is still running
+      if (hit === current) { found = hit; break; }
+      found ??= hit;
     }
     if (found !== current) {
       current = found;

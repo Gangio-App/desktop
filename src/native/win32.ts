@@ -16,6 +16,7 @@ type Api = {
   keyState: NativeCall;
   charKey: NativeCall;
   address: (buffer: Buffer) => bigint;
+  visiblePids: () => Set<number>;
 };
 
 let api: Api | null | undefined;
@@ -30,6 +31,11 @@ function load(): Api | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const koffi = require("koffi") as typeof Koffi;
     const user32 = koffi.load("user32.dll");
+    const enumProto = koffi.proto("bool __stdcall EnumWindowsProc(void *hwnd, intptr_t lParam)");
+    const enumWindows = user32.func("bool __stdcall EnumWindows(EnumWindowsProc *lpEnumFunc, intptr_t lParam)");
+    const isWindowVisible = user32.func("bool __stdcall IsWindowVisible(void *hwnd)");
+    const windowPid = user32.func("uint32_t __stdcall GetWindowThreadProcessId(void *hwnd, _Out_ uint32_t *lpdwProcessId)");
+    const enumPtr = koffi.pointer(enumProto);
     api = {
       systemInfo: koffi
         .load("ntdll.dll")
@@ -37,6 +43,24 @@ function load(): Api | null {
       keyState: user32.func("int16_t __stdcall GetAsyncKeyState(int key)"),
       charKey: user32.func("int16_t __stdcall VkKeyScanW(uint16_t character)"),
       address: (buffer) => koffi.address(buffer),
+      visiblePids: () => {
+        const pids = new Set<number>();
+        const pid = [0];
+        const cb = koffi.register((hwnd: unknown) => {
+          if (isWindowVisible(hwnd)) {
+            pid[0] = 0;
+            windowPid(hwnd, pid);
+            if (pid[0]) pids.add(pid[0]);
+          }
+          return true;
+        }, enumPtr);
+        try {
+          enumWindows(cb, 0);
+        } finally {
+          koffi.unregister(cb);
+        }
+        return pids;
+      },
     };
   } catch (err) {
     console.warn("[win32] native calls unavailable, using fallbacks", err);
@@ -46,17 +70,27 @@ function load(): Api | null {
 
 const PROCESS_LIST = 5;
 const TOO_SMALL = 0xc0000004 | 0;
-// SYSTEM_PROCESS_INFORMATION: next entry, then the name as length + pointer
+// SYSTEM_PROCESS_INFORMATION (64-bit): CreateTime, ImageName, UniqueProcessId
+const CREATE_TIME = 32;
 const NAME_LENGTH = 56;
 const NAME_POINTER = 64;
+const PROCESS_ID = 80;
+const FILETIME_EPOCH_DIFF = 116444736000000000n;
 
 let size = 512 * 1024;
 
+export interface ProcessInfo {
+  name: string;
+  pid: number;
+  /** Epoch ms when the process started, or 0 if unavailable */
+  createdAt: number;
+}
+
 /**
- * Executable names of all running processes. Windows gathers the list on a
+ * Running processes with PID and start time. Windows gathers the list on a
  * worker thread (about 20 ms), so the app itself never waits for it.
  */
-export async function processNames(): Promise<string[] | undefined> {
+export async function processList(): Promise<ProcessInfo[] | undefined> {
   const win = load();
   if (!win) return undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -71,21 +105,37 @@ export async function processNames(): Promise<string[] | undefined> {
       size = needed[0] + 128 * 1024;
       continue;
     }
-    return status < 0 ? undefined : readNames(buffer, win.address(buffer));
+    return status < 0 ? undefined : readProcesses(buffer, win.address(buffer));
   }
   return undefined;
 }
 
-function readNames(buffer: Buffer, base: bigint): string[] {
-  const names: string[] = [];
+/** Executable names of all running processes */
+export async function processNames(): Promise<string[] | undefined> {
+  return (await processList())?.map((p) => p.name);
+}
+
+/** Process IDs that currently own at least one visible top-level window */
+export function visibleWindowPids(): Set<number> | undefined {
+  return load()?.visiblePids();
+}
+
+function readProcesses(buffer: Buffer, base: bigint): ProcessInfo[] {
+  const list: ProcessInfo[] = [];
   for (let at = 0; ; ) {
     const length = buffer.readUInt16LE(at + NAME_LENGTH);
     if (length) {
       const start = Number(buffer.readBigUInt64LE(at + NAME_POINTER) - base);
-      names.push(buffer.toString("utf16le", start, start + length));
+      const ft = buffer.readBigInt64LE(at + CREATE_TIME);
+      const createdAt = ft > FILETIME_EPOCH_DIFF ? Number((ft - FILETIME_EPOCH_DIFF) / 10000n) : 0;
+      list.push({
+        name: buffer.toString("utf16le", start, start + length),
+        pid: Number(buffer.readBigUInt64LE(at + PROCESS_ID)),
+        createdAt,
+      });
     }
     const next = buffer.readUInt32LE(at);
-    if (!next) return names;
+    if (!next) return list;
     at += next;
   }
 }
