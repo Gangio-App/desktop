@@ -157,7 +157,7 @@ export class RobloxWatcher {
         continue;
       }
       const log = await this.#readLog(f.path);
-      if (log.at && (!best || log.joined > best.joined)) best = log;
+      if (log.at && log.open > 0 && (!best || log.joined > best.joined)) best = log;
     }
     return best?.at ?? null;
   }
