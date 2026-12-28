@@ -27,6 +27,35 @@ const inUse = () => moving && document.visibilityState === "visible";
 const spins = (effect: KeyframeEffect) =>
   effect.getKeyframes().some((frame) => /rotate/.test(`${frame.transform ?? ""}`) || (frame.rotate ?? "none") !== "none");
 
+// Paused effects do not need a new currentTime when they are off screen.
+// Observe each target once even when several effects share it.
+const counts = new Map<Element, number>();
+const visible = new Set<Element>();
+const visibility = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting && counts.has(target)) visible.add(target);
+    else visible.delete(target);
+  }
+  if (visible.size && inUse() && !timer) {
+    last = performance.now();
+    timer = setInterval(step, STEP_MS);
+  }
+}, { rootMargin: "48px" });
+const targets = new Map<Animation, Element>();
+function release(animation: Animation) {
+  held.delete(animation);
+  const target = targets.get(animation);
+  if (!target) return;
+  targets.delete(animation);
+  const left = (counts.get(target) ?? 1) - 1;
+  if (left) counts.set(target, left);
+  else {
+    counts.delete(target);
+    visibility.unobserve(target);
+    visible.delete(target);
+  }
+}
+
 function take(animation: Animation) {
   if (held.has(animation) || animation.playState !== "running") return;
   const effect = animation.effect;
@@ -35,6 +64,12 @@ function take(animation: Animation) {
   if (spinner && inUse()) return;
   animation.pause();
   held.set(animation, spinner);
+  if (effect.target) {
+    const target = effect.target;
+    targets.set(animation, target);
+    if (!counts.has(target)) visibility.observe(target);
+    counts.set(target, (counts.get(target) ?? 0) + 1);
+  }
 }
 
 function step() {
@@ -45,12 +80,12 @@ function step() {
     const target = (animation.effect as KeyframeEffect | null)?.target;
     // removed from the page, or the page took control of it again
     if (!target?.isConnected || animation.playState !== "paused") {
-      held.delete(animation);
-    } else if (!spinner && typeof animation.currentTime === "number") {
+      release(animation);
+    } else if (!spinner && visible.has(target) && typeof animation.currentTime === "number") {
       animation.currentTime += passed * animation.playbackRate;
     }
   }
-  if (!held.size) stop();
+  if (!held.size || !visible.size) stop();
 }
 
 function stop() {
@@ -61,7 +96,7 @@ function stop() {
 /** let go of animations whose element left the page, or they keep it in memory */
 function prune() {
   for (const animation of held.keys()) {
-    if (!(animation.effect as KeyframeEffect | null)?.target?.isConnected) held.delete(animation);
+    if (animation.playState === "idle" || !(animation.effect as KeyframeEffect | null)?.target?.isConnected) release(animation);
   }
 }
 
@@ -71,10 +106,10 @@ function sweep() {
   if (!inUse()) return stop();
   for (const [animation, spinner] of held) {
     if (!spinner) continue;
-    held.delete(animation);
+    release(animation);
     if (animation.playState === "paused") animation.play();
   }
-  if (held.size && !timer) {
+  if (visible.size && !timer) {
     last = performance.now();
     timer = setInterval(step, STEP_MS);
   }
@@ -82,7 +117,12 @@ function sweep() {
 
 // several animations often start together (a list of names): look once
 let queued = false;
-function onStart() {
+function onStart(event: AnimationEvent) {
+  // Avoid rescanning every animation on the page on each new emoji.
+  if (event.target instanceof Element && !event.pseudoElement) {
+    for (const animation of event.target.getAnimations()) take(animation);
+    if (timer || !inUse() || !held.size) return;
+  }
   if (queued) return;
   queued = true;
   setTimeout(() => {
@@ -92,6 +132,18 @@ function onStart() {
 }
 
 if (location.protocol.startsWith("http")) {
+  ipcRenderer.on("gangio:trim", () => {
+    prune();
+    window.dispatchEvent(new Event("gangio:trim"));
+  });
+  let prunePending = false;
+  document.addEventListener("animationcancel", () => {
+    if (prunePending) return;
+    prunePending = true;
+    queueMicrotask(() => { prunePending = false; prune(); });
+  }, true);
+  window.addEventListener("gangio:sharing", () => ipcRenderer.send("gangio:sharing", true));
+  window.addEventListener("gangio:share-ended", () => ipcRenderer.send("gangio:sharing", false));
   document.addEventListener("animationstart", onStart, true);
   document.addEventListener("visibilitychange", sweep);
   ipcRenderer.on("gangio:animate", (_event, on: unknown) => {

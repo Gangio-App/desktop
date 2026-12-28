@@ -333,7 +333,7 @@ function registerIpcHandlers() {
       try {
         const sources = await desktopCapturer.getSources({
           types: ["window", "screen"],
-          thumbnailSize: { width: 1, height: 1 },
+          thumbnailSize: { width: 0, height: 0 },
         });
         const source = sources.find((s) => s.id === pending.sourceId);
         if (!source) return callback({});
@@ -370,7 +370,8 @@ function registerIpcHandlers() {
         thumbnailDataUrl: source.thumbnail.isEmpty()
           ? undefined
           : `data:image/jpeg;base64,${source.thumbnail.toJPEG(80).toString("base64")}`,
-        appIconDataUrl: source.appIcon ? source.appIcon.toDataURL() : undefined,
+        appIconDataUrl: source.appIcon && !source.appIcon.isEmpty()
+          ? source.appIcon.resize({ width: 32 }).toDataURL() : undefined,
       }));
     },
   );
