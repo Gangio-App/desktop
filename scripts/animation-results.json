@@ -1,0 +1,65 @@
+{
+  "browser": "145.0.7632.6",
+  "samples": [
+    {
+      "version": "before",
+      "fps": 6.5,
+      "writesPerSecond": 3907,
+      "taskMsPerSecond": 999.7
+    },
+    {
+      "version": "after",
+      "fps": 60.4,
+      "writesPerSecond": 532,
+      "taskMsPerSecond": 467.8
+    },
+    {
+      "version": "after",
+      "fps": 60.3,
+      "writesPerSecond": 532,
+      "taskMsPerSecond": 380.2
+    },
+    {
+      "version": "before",
+      "fps": 6.4,
+      "writesPerSecond": 3835,
+      "taskMsPerSecond": 999.7
+    },
+    {
+      "version": "before",
+      "fps": 4.4,
+      "writesPerSecond": 2664,
+      "taskMsPerSecond": 999.8
+    },
+    {
+      "version": "after",
+      "fps": 60.5,
+      "writesPerSecond": 531,
+      "taskMsPerSecond": 426.6
+    },
+    {
+      "version": "after",
+      "fps": 60.4,
+      "writesPerSecond": 532,
+      "taskMsPerSecond": 396.9
+    },
+    {
+      "version": "before",
+      "fps": 5.9,
+      "writesPerSecond": 3555,
+      "taskMsPerSecond": 999.8
+    },
+    {
+      "version": "before",
+      "fps": 6.9,
+      "writesPerSecond": 4123,
+      "taskMsPerSecond": 999.8
+    },
+    {
+      "version": "after",
+      "fps": 60.4,
+      "writesPerSecond": 533,
+      "taskMsPerSecond": 395.2
+    }
+  ]
+}
