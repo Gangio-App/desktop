@@ -1,4 +1,5 @@
 import type { BrowserWindow } from "electron";
+import { GANGIO_ORIGIN } from "./domain";
 import { app, powerMonitor } from "electron";
 
 /** No mouse or keyboard input for this long counts as away */
@@ -11,13 +12,15 @@ const IDLE_SECONDS = (!app.isPackaged && Number(process.env.GANGIO_IDLE_SECONDS)
  * someone is there to see it. (world/animations.ts does the page's side.)
  */
 export function attachAnimationSaver(owner: BrowserWindow) {
+  let mode = "balanced";
+  let sampled = 0;
   let moving: boolean | undefined;
   let timer: NodeJS.Timeout | undefined;
 
   function apply(next: boolean) {
     if (moving === next || owner.isDestroyed()) return;
     moving = next;
-    owner.webContents.setImageAnimationPolicy(next ? "animate" : "noAnimation");
+    owner.webContents.setImageAnimationPolicy(next && mode !== "eco" ? "animate" : "noAnimation");
     owner.webContents.send("gangio:animate", next);
   }
 
@@ -31,6 +34,29 @@ export function attachAnimationSaver(owner: BrowserWindow) {
     timer = setTimeout(check, idle ? 500 : 5_000);
   }
 
+  const contents = owner.webContents;
+  function trusted(e: Electron.IpcMainEvent) {
+    return !owner.isDestroyed() && e.senderFrame === contents.mainFrame &&
+      contents.getURL().startsWith(GANGIO_ORIGIN + "/");
+  }
+  contents.ipc.on("gangio:mode", (e, value: unknown) => {
+    if (!trusted(e) || (value !== "gaming" && value !== "eco" && value !== "balanced")) return;
+    mode = value;
+    moving = undefined;
+    check();
+  });
+  contents.ipc.on("gangio:resources", e => {
+    if (!trusted(e) || Date.now() - sampled < 1500) return;
+    sampled = Date.now();
+    const processes = app.getAppMetrics();
+    const renderer = processes.find(p => p.pid === contents.getOSProcessId());
+    if (!renderer) return;
+    contents.send("gangio:resources", Math.round(renderer.memory.workingSetSize / 1024),
+      Math.round(renderer.cpu.percentCPUUsage * 10) / 10);
+  });
+  contents.on("did-start-navigation", (_, _url, inPlace, main) => {
+    if (main && !inPlace) mode = "balanced";
+  });
   owner.on("focus", check);
   owner.on("blur", check);
   owner.webContents.on("did-finish-load", () => {

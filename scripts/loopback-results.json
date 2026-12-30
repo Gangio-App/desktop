@@ -1,0 +1,71 @@
+{
+  "browser": "145.0.7632.6",
+  "samples": [
+    {
+      "version": "before",
+      "codec": "video/VP8",
+      "width": 480,
+      "height": 270,
+      "decodedFps": 10.1,
+      "dropped": 0,
+      "fps": 16.9,
+      "writesPerSecond": 1167,
+      "taskMsPerSecond": 479.8
+    },
+    {
+      "version": "after",
+      "codec": "video/VP8",
+      "width": 640,
+      "height": 360,
+      "decodedFps": 40.5,
+      "dropped": 0,
+      "fps": 52.7,
+      "writesPerSecond": 464,
+      "taskMsPerSecond": 191.6
+    },
+    {
+      "version": "after",
+      "codec": "video/VP8",
+      "width": 640,
+      "height": 360,
+      "decodedFps": 48.7,
+      "dropped": 0,
+      "fps": 59.1,
+      "writesPerSecond": 528,
+      "taskMsPerSecond": 166.6
+    },
+    {
+      "version": "before",
+      "codec": "video/VP8",
+      "width": 640,
+      "height": 360,
+      "decodedFps": 43.3,
+      "dropped": 0,
+      "fps": 59.3,
+      "writesPerSecond": 2443,
+      "taskMsPerSecond": 478.8
+    },
+    {
+      "version": "before",
+      "codec": "video/VP8",
+      "width": 640,
+      "height": 360,
+      "decodedFps": 46.7,
+      "dropped": 0,
+      "fps": 58.6,
+      "writesPerSecond": 2440,
+      "taskMsPerSecond": 287.3
+    },
+    {
+      "version": "after",
+      "codec": "video/VP8",
+      "width": 480,
+      "height": 270,
+      "decodedFps": 42.2,
+      "dropped": 0,
+      "fps": 56.8,
+      "writesPerSecond": 511,
+      "taskMsPerSecond": 212.2
+    }
+  ]
+}

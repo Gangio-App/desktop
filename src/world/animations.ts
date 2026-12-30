@@ -14,7 +14,7 @@ import { ipcRenderer } from "electron";
  * nothing can get stuck half visible. Spinners keep turning smoothly while
  * the window is in use.
  */
-const STEP_MS = 1000 / 24;
+let stepMs = 1000 / 24;
 
 /** animations we paused, and whether they are spinners */
 const held = new Map<Animation, boolean>();
@@ -38,7 +38,7 @@ const visibility = new IntersectionObserver(entries => {
   }
   if (visible.size && inUse() && !timer) {
     last = performance.now();
-    timer = setInterval(step, STEP_MS);
+    timer = setInterval(step, stepMs);
   }
 }, { rootMargin: "48px" });
 const targets = new Map<Animation, Element>();
@@ -111,7 +111,7 @@ function sweep() {
   }
   if (visible.size && !timer) {
     last = performance.now();
-    timer = setInterval(step, STEP_MS);
+    timer = setInterval(step, stepMs);
   }
 }
 
@@ -132,6 +132,23 @@ function onStart(event: AnimationEvent) {
 }
 
 if (location.protocol.startsWith("http")) {
+  function setMode() {
+    const mode = document.documentElement.dataset.resourceMode ?? "balanced";
+    stepMs = 1000 / (mode === "eco" ? 6 : mode === "gaming" ? 12 : 24);
+    ipcRenderer.send("gangio:mode", mode);
+    stop();
+    sweep();
+  }
+  window.addEventListener("DOMContentLoaded", () => {
+    new MutationObserver(setMode).observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-resource-mode"],
+    });
+    setMode();
+  }, { once: true });
+  window.addEventListener("gangio:sample", () => ipcRenderer.send("gangio:resources"));
+  ipcRenderer.on("gangio:resources", (_, memory: number, cpu: number) => {
+    window.dispatchEvent(new CustomEvent("gangio:metrics", { detail: [memory, cpu] }));
+  });
   ipcRenderer.on("gangio:trim", () => {
     prune();
     window.dispatchEvent(new Event("gangio:trim"));
