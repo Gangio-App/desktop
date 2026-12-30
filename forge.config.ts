@@ -30,6 +30,7 @@ const makers: ForgeConfig["makers"] = [
         new MakerSquirrel({
           name: STRINGS.name,
           authors: "Gangio",
+          loadingGif: `${ASSET_DIR}/setup.gif`,
           // Icon used for the app entry in Windows "Apps & features"
           iconUrl: `https://raw.githubusercontent.com/Gangio-App/desktop/main/assets/desktop/icon.ico`,
           // Gangio icon on the setup.exe file and on the install window
