@@ -13,7 +13,6 @@ const IDLE_SECONDS = (!app.isPackaged && Number(process.env.GANGIO_IDLE_SECONDS)
  */
 export function attachAnimationSaver(owner: BrowserWindow) {
   let mode = "balanced";
-  let sampled = 0;
   let moving: boolean | undefined;
   let timer: NodeJS.Timeout | undefined;
 
@@ -44,15 +43,6 @@ export function attachAnimationSaver(owner: BrowserWindow) {
     mode = value;
     moving = undefined;
     check();
-  });
-  contents.ipc.on("gangio:resources", e => {
-    if (!trusted(e) || Date.now() - sampled < 1500) return;
-    sampled = Date.now();
-    const processes = app.getAppMetrics();
-    const renderer = processes.find(p => p.pid === contents.getOSProcessId());
-    if (!renderer) return;
-    contents.send("gangio:resources", Math.round(renderer.memory.workingSetSize / 1024),
-      Math.round(renderer.cpu.percentCPUUsage * 10) / 10);
   });
   contents.on("did-start-navigation", (_, _url, inPlace, main) => {
     if (main && !inPlace) mode = "balanced";

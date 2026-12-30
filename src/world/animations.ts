@@ -145,10 +145,6 @@ if (location.protocol.startsWith("http")) {
     });
     setMode();
   }, { once: true });
-  window.addEventListener("gangio:sample", () => ipcRenderer.send("gangio:resources"));
-  ipcRenderer.on("gangio:resources", (_, memory: number, cpu: number) => {
-    window.dispatchEvent(new CustomEvent("gangio:metrics", { detail: [memory, cpu] }));
-  });
   ipcRenderer.on("gangio:trim", () => {
     prune();
     window.dispatchEvent(new Event("gangio:trim"));
