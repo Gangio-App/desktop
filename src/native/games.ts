@@ -60,6 +60,8 @@ const GAMES: Record<string, string> = {
   "palworld-win64-shipping.exe": "Palworld",
   "phasmophobia.exe": "Phasmophobia",
   "lethal company.exe": "Lethal Company",
+  "pokemmo.exe": "PokeMMO",
+  pokemmo: "PokeMMO",
   "minecraft.windows.exe": "Minecraft",
   "minecraftlauncher.exe": "Minecraft",
   "stardew valley.exe": "Stardew Valley",
@@ -211,10 +213,40 @@ async function listProcesses(): Promise<ProcessInfo[]> {
         done(err ? "" : out.split(/\r?\n/).map((l) => l.match(/^"([^"]+)"/)?.[1] ?? "").join("\n")),
       );
     } else {
-      execFile("ps", ["-axo", "comm="], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, out) =>
-        done(err ? "" : out.split(/\r?\n/).map((l) => l.split("/").pop() ?? "").join("\n")),
+      execFile("ps", ["-axo", "pid=,comm="], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, out) =>
+        resolve(err ? [] : out.split(/\r?\n/).flatMap(line => {
+          const m = line.match(/^\s*(\d+)\s+(.+)$/);
+          return m ? [{ pid: Number(m[1]), name: m[2].split("/").pop() ?? "", createdAt: 0 }] : [];
+        })),
       );
     }
+  });
+}
+
+// Some PokeMMO installs run inside Java. Only the client class identifies
+// the game. Cache by process lifetime so other Java apps cost one lookup.
+let javaCache = { key: "", match: false, until: 0 };
+async function pokeClient(procs: ProcessInfo[]): Promise<boolean> {
+  const java = procs.filter(p => /^javaw?(?:\.exe)?$/i.test(p.name));
+  if (!java.length) {
+    javaCache.key = "";
+    return false;
+  }
+  const key = java.map(p => p.pid + ":" + p.createdAt).sort().join(",");
+  if (javaCache.key === key && Date.now() < javaCache.until) return javaCache.match;
+  const windows = process.platform === "win32";
+  const args = windows
+    ? ["-NoProfile", "-NonInteractive", "-Command",
+       "Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" | Where-Object { $_.CommandLine -match '\\bcom\\.pokeemu\\.client\\.Client\\b' } | Select-Object -First 1 -ExpandProperty ProcessId"]
+    : ["-ww", "-p", java.map(p => p.pid).join(","), "-o", "args="];
+  return new Promise<boolean>(resolve => {
+    execFile(windows ? "powershell.exe" : "ps", args,
+      { windowsHide: true, timeout: 5000, maxBuffer: 1024 * 1024 }, (err, out) => {
+        const match = !err && (windows ? /^\d+$/.test(out.trim()) : /\bcom\.pokeemu\.client\.Client\b/.test(out));
+        const stable = !err && java.every(p => p.pid && p.createdAt);
+        javaCache = { key, match, until: stable ? Infinity : Date.now() + 60_000 };
+        resolve(match);
+      });
   });
 }
 
@@ -293,6 +325,8 @@ export function attachGameDetection(owner: BrowserWindow) {
       if (hit === current) { found = hit; break; }
       found ??= hit;
     }
+    if ((!found || current === "PokeMMO") && found !== "PokeMMO" && await pokeClient(procs)) found = "PokeMMO";
+    if (!enabled) return;
     if (found !== current) {
       current = found;
       send();
